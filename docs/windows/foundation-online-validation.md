@@ -45,11 +45,12 @@ With disposable test accounts, check these outcomes independently:
 ## Companion and host sidecar
 
 - Use the supported `python -m kanade.companion` entry point with the test
-  HTTPS URL and a protected test identity store; see `Kanade/docs/companion.md`
-  for configuration. Start with the intended identity already selected. Do not
-  force enrollment or share a writable identity store with another process
-  until its ownership and concurrency contract are verified. Verify pending,
-  approval, rejection, and expiry in the companion, not in Foundation.
+  HTTPS URL and a protected test identity store; see
+  `Kanade/docs/companion.md` for configuration. Start with the intended identity
+  already selected. Do not force enrollment or share a writable identity store
+  with another process until its ownership and concurrency contract are
+  verified. Verify pending, approval, rejection, and expiry in the companion,
+  not in Foundation.
 - Use the existing `python -m kanade.windows_host_lab --config <manifest.json>`
   orchestration with a verified, matching REM-2 Windows artifact and an isolated
   portable Foundation instance. See `Kanade/docs/m2a-rem2-sidecar-ipc.md` and
@@ -63,58 +64,114 @@ With disposable test accounts, check these outcomes independently:
 - Confirm there is no port conflict before starting the isolated instance. If
   there is a conflict or no trusted artifact, stop the test setup, not the
   existing service. Check the sidecar mapping and rejection cases for TCP
-  `47990` and `48001`; do not disable the Foundation WebUI to get a clean result.
+  `47990` (management) and UDP `48001` (microphone); neither is mapped.
+  Do not disable the Foundation WebUI to get a clean result.
 
 ## Native pairing and shared state
 
+### Distinguish a blank host page from a missing Panel entry
+
+A standalone Panel artifact contains its own renderer and native plugin, not
+Sunshine Core or the host's WebUI. Test the main window, sidebar and tray on a
+portable candidate with `sunshine.exe`, `assets/web/index.html`, and the matching
+GUI and plugin under `assets/gui/`. A Panel launched directly from its artifact
+directory can resolve a different Core through the installed-path fallback.
+
+If a host page stays blank and tray shutdown fails, correlate the Core log's
+local token publication result with the Panel log's HTTP status. A `401` on
+shutdown means **not authorized**, not that a Windows service needs killing.
+Closing the main Panel window normally leaves the tray agent running. Check
+separately whether this installation has a registered `SunshineService` or a
+foreground portable Core. A portable Core can be stopped from its own console.
+An existing GUI installation may report failure to publish its local token, and
+a later tray shutdown `401` then means the local request was not authorized; it
+does not justify killing a Windows service or reusing an old credential. Browser
+account login over the installation's trusted HTTPS origin remains the separate
+management route. Do not disable authentication, copy a token, or run the GUI
+elevated. For a clean comparison, unpack the checksum-verified portable archive
+in a fresh directory without copying live config, accounts, pairing state or
+credentials. For an existing install, follow [local token recovery](foundation-local-token-recovery.md):
+verify the exact configured token file and installation only in an approved
+maintenance window, and let normal-identity Core publish a new credential.
+
+### Pairing persistence checks
+
 Run `session_auth_routes_unit_tests`, `pairing_pending_unit_tests` and the
-native pairing policy tests in Windows Actions before using a candidate.
-The state writer coordinates current Core and `--creds` writers via a
-persistent sibling `.lock` file. A blocked writer fails instead of writing
-without the lock. Do not remove the lock or edit/copy the state while any
-writer is running; older builds and third-party tools do not participate.
-If credentials and state are split, each target retains its own lock and file.
+native pairing policy tests in Windows Actions before using a candidate. The
+state writer coordinates current Core and `--creds` writers via a persistent
+sibling `.lock` file. A blocked writer fails instead of writing without the
+lock. Do not remove the lock or edit/copy the state while any writer is
+running; older builds and third-party tools do not participate. If credentials
+and state are split, each target retains its own lock and file.
 
 In an approved isolated package, test an account-only state, a state with
 paired devices but no host ID, and a damaged state. Check that successful
 initialization persists the host ID without erasing credentials or devices.
 Check that a complete native handshake, not setting a QR PIN, commits the
-device before reporting it paired. Obstruct one write and verify no new
-device trust is activated; once the file is writable, repeat a real native
-handshake and verify the IDs and trust after an approved restart. Do not use
-test sessions, IDs, credentials or certificates from an active installation.
+device before reporting it paired. Obstruct one write and verify no new device
+trust is activated; once the file is writable, repeat a real native handshake
+and verify the IDs and trust after an approved restart. Do not use test
+sessions, IDs, credentials or certificates from an active installation.
 
-Verify the two UI surfaces on one candidate package, including disabled or
-missing Kanade, stale status, pending work, and native PIN independently.
-Record separate evidence for control-plane login, cloud authorization, native
-pairing, and actual streaming. A ready sidecar or a successful native PIN is
-not evidence of a working audio/video stream. Retain redacted outcomes and
-artifact identifiers only; no credentials, identity blobs, or request contents.
+## Rendering, component, and fail-closed checks
 
-## Artifact-only Windows CI
+The current committed Panel source is `LeiSureLyYrsc/foundation-panel-kanade`
+at `81e911c2dce379af00ae148ce540e6fb44e1faa6` (`main`); its foundation-ui
+lock URL is pinned to `9c8109897ec0137e5a1ce671f794c8913fb02f0e`. The current
+Panel lock entry omits SRI integrity, so lock provenance records `null` and
+does not invent a digest. See [paired GUI build](../paired-gui-build.md) for
+the API and Git blob cross-checks.
 
-After separate push and run authorization, dispatch `Build and Release` on the
-isolated validation branch with `publish=false`. For a new Panel build, set
-`gui_run_id` only to a verified successful build for the committed Panel
-gitlink. GitHub Actions needs read access to that artifact. With no run ID,
-the GUI release pin must match the gitlink. Do not dispatch from `master`.
+Before using the package, run the Panel's focused renderer tests (including
+`src/renderer/ctxmenu/trayOnlineMode.test.js`) and Core's existing auth/pairing
+tests. The Panel candidate's GitHub run
+[46181189163](https://github.com/LeiSureLyYrsc/foundation-panel-kanade/actions/runs/46181189163)
+completed its Windows build, renderer tests, Windows native/plugin/configuration
+checks and `ci-gate` successfully; the independent Release job was skipped. The
+same bundle can be inspected offline from its verified local artifact record:
+its inner GUI ZIP, executable and plugin hashes match that record. The PE
+reports `0.0.0-dev`; this describes that manual candidate only. The default Core
+CI path separately builds the exact committed Panel from source with the
+committed non-dev version and does not depend on this temporary/manual artifact.
 
-The locked Panel `462c3853` / GUI `1.0.5` does not have a dynamic popup
-registration hook. A true dual-UI candidate needs the smallest Panel source
-change, a new explicit gitlink and a matching GUI bundle; a package with the
-old tray is not such a candidate. The REM-2 pipe is private to its parent and
-child and carries credentials; it is not a status feed. Do not attach a UI
-client to it or scrape companion output. Until there is a trusted, separate
-read-only status source, the panel cannot assert online mode or display a
-live cloud request count.
+On one matching isolated portable package, verify both UIs actually render.
+Check the main Panel window's Online mode tile, the Online mode sidebar entry
+next to Overview, and the narrow-window More navigation path. In the tray,
+check the default right-click popup, the custom popup variants, expansion,
+keyboard focus and touch layout. The Panel adapts the pinned foundation-ui
+`9c810989` popup source by exact-source checks; native popup sizing/focus and
+runtime interaction still require a Windows window and are not proven by a
+source test or build alone. Confirm refreshing stays in the popup and native
+PIN opens the existing local pairing page, not a new cloud flow.
 
-The [paired tray source handoff](foundation-tray-online-mode.md) contains
-reviewable patches for both pinned source trees. Their presence in Core does
-not change the GUI selected by the packaging workflow.
+Verify old Core, disconnected Core, missing/disabled Kanade component, malformed
+and stale status, offline/reconnect, unknown fields and a pending count
+independently. Both surfaces must stay truthful/unknown when the provider is
+absent or stale; Companion and User Center actions remain disabled because
+there is no trusted host action. Record separate evidence for control-plane
+login, cloud authorization, native pairing, actual streaming, main-window
+rendering, tray-popup rendering and responsive interaction. A ready sidecar or
+a successful native PIN is not evidence of working audio/video streaming.
+Retain redacted outcomes and artifact identifiers only; no credentials,
+identity blobs or request contents.
 
-Compare `portable-build-inputs.json`, `SHA256SUMS.txt`, and the portable archive
-under the same Actions run and attempt. Record the separate REM-2 Windows
-workflow run, source commit and archive/executable hashes before a runtime
-check. The CI package listing establishes that the WebUI and GUI were both
-shipped; neither that listing nor a green test run establishes runtime parity
-or working streaming.
+## Default CI and optional manual paired builds
+
+Default Windows CI invokes the local reusable Panel workflow from the committed
+Core source. It checks out the gitlink commit and builds GUI plus plugin from
+that source; it uses a non-dev release version, does not need a Panel token or
+temporary/standalone public Release, and does not use `FetchGUI.cmake` fallback
+for the Windows package. The optional manual path is distinct: after separate
+push and run authorization, dispatch `Build and Release` on an isolated branch
+with `publish=false` and `gui_run_id=46181189163` only when the Core gitlink
+matches the Panel run. The secret `PANEL_READ_TOKEN` must be provisioned with
+Actions: read and Contents: read on the Panel repository; never put its value
+in inputs or logs. A failed source, metadata or artifact check closes the path
+without falling back to a different GUI. See the [paired build procedure](../paired-gui-build.md).
+
+Record `portable-build-inputs.json`, `SHA256SUMS.txt`, the portable archive and
+the GUI/plugin hashes under the same Core Actions run and attempt. Record the
+separate REM-2 Windows workflow run, source commit and archive/executable hashes
+before a runtime check. Package listing establishes that WebUI and GUI shipped;
+neither it nor a green test run establishes runtime rendering, parity or
+streaming.
