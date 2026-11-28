@@ -11,6 +11,7 @@ installer-ms-wait-for-exit-20261118 (WaitForExit(Int32)).
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Installer,
+    [string]$PanelInputDirectory,
     [string]$EvidenceDirectory = (Join-Path $env:TEMP 'installer-silent-evidence'),
     [ValidateRange(10, 300)][int]$TimeoutSeconds = 120
 )
@@ -386,10 +387,21 @@ try {
         $uninstallLog = Join-Path $EvidenceDirectory "$mode-uninstall.log"
         $arguments = "/$mode /SP- /NORESTART /LANG=english /TYPE=custom /COMPONENTS=application,assets,gui /TASKS= /DIR=`"$app`" /LOG=`"$installLog`""
         Invoke-BoundedProcess -File $Installer -Arguments $arguments -Phase "$mode-install"
-        $binaries = @('sunshine.exe', 'tools\sunshinesvc.exe', 'assets\gui\sunshine-gui.exe', 'unins000.exe')
+        $binaries = @('sunshine.exe', 'tools\sunshinesvc.exe', 'assets\web\index.html', 'assets\gui\sunshine-gui.exe', 'assets\gui\alkaidlab-plugin-stylus.dll', 'licenses\foundation-panel\LICENSE', 'unins000.exe')
         foreach ($file in $binaries) {
             if (-not (Test-Path -LiteralPath (Join-Path $app $file) -PathType Leaf)) {
                 throw "$mode did not install $file."
+            }
+        }
+        if ($PSBoundParameters.ContainsKey('PanelInputDirectory')) {
+            if (-not $PanelInputDirectory) { throw 'No verified GUI input directory was provided by CI.' }
+            foreach ($name in 'sunshine-gui.exe','alkaidlab-plugin-stylus.dll','WebView2Loader.dll') {
+                $expected = Join-Path $PanelInputDirectory $name
+                $installed = Join-Path $app "assets\gui\$name"
+                if ($name -eq 'WebView2Loader.dll' -and !(Test-Path -LiteralPath $expected) -and !(Test-Path -LiteralPath $installed)) { continue }
+                if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash) {
+                    throw "$mode installed a different Panel file: $name"
+                }
             }
         }
         $registered = Get-ItemPropertyValue -LiteralPath "HKLM:\$installKey" -Name InstallDir

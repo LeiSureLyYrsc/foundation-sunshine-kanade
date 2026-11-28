@@ -44,9 +44,11 @@ function Get-PairedArtifacts([string]$Id) {
         Where-Object { $_.name -ceq $artifactName -and -not $_.expired }
 }
 
-# The commit and lock blob are verified using the same two independent sources: GitHub's API
-# and Git's object database. The checkout's configured origin is not a substitute for the
-# committed .gitmodules URL, and a branch name is never used as a source revision.
+# The Panel commit is read only from the committed Core gitlink and matched against GitHub's
+# exact commit API response. The lock blob is pinned independently below and checked against
+# GitHub's commit tree, contents API, and raw-byte Git OID. The checkout's configured origin
+# is not a substitute for the committed .gitmodules URL, and a branch name is never used as a
+# source revision.
 $configuredUrl = git config --blob HEAD:.gitmodules --get "submodule.$panelPath.url"
 if ($LASTEXITCODE -ne 0 -or $configuredUrl -cne "https://github.com/$repository.git") {
     throw 'The committed Panel submodule URL does not match the authorized artifact source'
@@ -63,8 +65,11 @@ if ($apiCommit.sha -cne $expectedCommit) {
     throw 'GitHub API did not return the exact committed Panel gitlink revision'
 }
 
-$treeJson = Invoke-GhApi @("repos/$repository/git/trees/$($apiCommit.tree.sha)")
+$treeJson = Invoke-GhApi @("repos/$repository/git/trees/$($apiCommit.tree.sha)?recursive=1")
 $tree = $treeJson -join "`n" | ConvertFrom-Json
+if ($tree.truncated) {
+    throw 'GitHub truncated the Panel commit tree; refusing to infer the package-lock.json entry'
+}
 $lockTreeEntry = @($tree.tree | Where-Object { $_.path -ceq 'package-lock.json' -and $_.type -ceq 'blob' })
 if ($lockTreeEntry.Count -ne 1 -or $lockTreeEntry[0].sha -cnotmatch '^[0-9a-f]{40}$') {
     throw 'Panel commit tree does not contain exactly one package-lock.json blob'
