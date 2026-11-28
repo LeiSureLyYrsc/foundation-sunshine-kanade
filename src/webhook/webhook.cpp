@@ -952,7 +952,7 @@ namespace webhook {
       delivery->settings = settings;
       delivery->destination = std::move(destination);
       delivery->payload = std::move(payload);
-      delivery->id = uuid_util::uuid_t::generate().string();
+      delivery->id = uuid_util::uuid_value_t::generate().string();
       delivery->event_id = event_id;
       delivery->event_type = std::move(event_type);
       delivery->production = production;

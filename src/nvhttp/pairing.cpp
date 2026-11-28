@@ -282,7 +282,7 @@ namespace nvhttp {
       named_cert_t named_cert;
       named_cert.name = name;
       named_cert.cert = std::move(cert);
-      named_cert.uuid = uuid_util::uuid_t::generate().string();
+      named_cert.uuid = uuid_util::uuid_value_t::generate().string();
       named_cert.family = std::move(family);
       client_t candidate;
       {
@@ -498,7 +498,7 @@ namespace nvhttp {
       }
       catch (const std::exception &) {
         BOOST_LOG(error) << "Could not read pairing state; leaving the original file untouched and using a temporary host ID"sv;
-        http::unique_id = uuid_util::uuid_t::generate().string();
+        http::unique_id = uuid_util::uuid_value_t::generate().string();
         {
           std::unique_lock<std::shared_mutex> ul(client_state_mutex);
           cert_chain.clear();
@@ -508,7 +508,7 @@ namespace nvhttp {
       }
 
       auto unique_id_p = tree.get_optional<std::string>("root.uniqueid");
-      http::unique_id = unique_id_p ? std::move(*unique_id_p) : uuid_util::uuid_t::generate().string();
+      http::unique_id = unique_id_p ? std::move(*unique_id_p) : uuid_util::uuid_value_t::generate().string();
 
       const pt::ptree empty_root;
       const auto &root = tree.get_child("root", empty_root);
@@ -522,7 +522,7 @@ namespace nvhttp {
               named_cert_t named_cert;
               named_cert.name = ""s;
               named_cert.cert = el.get_value<std::string>();
-              named_cert.uuid = uuid_util::uuid_t::generate().string();
+              named_cert.uuid = uuid_util::uuid_value_t::generate().string();
               client.named_devices.emplace_back(std::move(named_cert));
             }
           }

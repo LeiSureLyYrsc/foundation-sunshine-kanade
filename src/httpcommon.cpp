@@ -74,7 +74,7 @@ namespace http {
     origin_web_ui_allowed = net::from_enum_string(config::nvhttp.origin_web_ui_allowed);
 
     if (clean_slate) {
-      unique_id = uuid_util::uuid_t::generate().string();
+      unique_id = uuid_util::uuid_value_t::generate().string();
       auto dir = std::filesystem::temp_directory_path() / "Sunshine"sv;
       config::nvhttp.cert = file_handler::path_to_utf8(dir / ("cert-"s + unique_id));
       config::nvhttp.pkey = file_handler::path_to_utf8(dir / ("pkey-"s + unique_id));
@@ -802,7 +802,7 @@ namespace {
 
     const auto destination_path = file_handler::path_from_utf8(file);
     auto temporary_path = destination_path;
-    const auto temporary_suffix = file_handler::path_from_utf8(std::string { ".download-" } + uuid_util::uuid_t::generate().string());
+    const auto temporary_suffix = file_handler::path_from_utf8(std::string { ".download-" } + uuid_util::uuid_value_t::generate().string());
     temporary_path += temporary_suffix.native();
     remove_file_noexcept(temporary_path);
 

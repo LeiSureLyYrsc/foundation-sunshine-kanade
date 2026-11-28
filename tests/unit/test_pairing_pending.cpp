@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -29,8 +30,10 @@
 
 #ifdef _WIN32
   #include <windows.h>
+  #include <rpc.h>
 #endif
 
+#include "src/uuid.h"
 #include "src/config.h"
 #include "src/confighttp/pairing.h"
 #include "src/crypto.h"
@@ -233,6 +236,30 @@ namespace {
     }
   };
 }  // namespace
+
+#ifdef _WIN32
+TEST(Uuid, GeneratedValueHasRfc4122ShapeAfterWindowsRpcHeaders) {
+  const uuid_util::uuid_value_t value = uuid_util::uuid_value_t::generate();
+  const auto text = value.string();
+
+  ASSERT_EQ(text.size(), 36U);
+  for (const auto index : { 8U, 13U, 18U, 23U }) {
+    EXPECT_EQ(text[index], '-');
+  }
+  for (std::size_t index = 0; index < text.size(); ++index) {
+    if (index == 8 || index == 13 || index == 18 || index == 23) {
+      continue;
+    }
+    const auto digit = text[index];
+    EXPECT_TRUE((digit >= '0' && digit <= '9') ||
+                (digit >= 'a' && digit <= 'f') ||
+                (digit >= 'A' && digit <= 'F'));
+  }
+  EXPECT_EQ(text[14], '4');
+  EXPECT_TRUE(text[19] == '8' || text[19] == '9' || text[19] == 'a' || text[19] == 'b' ||
+              text[19] == 'A' || text[19] == 'B');
+}
+#endif
 
 TEST_F(PairingPending, ListsSanitisesAndPinsOneRequest) {
   std::string device_name = "  Living";

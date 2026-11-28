@@ -20,24 +20,24 @@
  * @brief UUID utilities.
  */
 namespace uuid_util {
-  union uuid_t {
+  union uuid_value_t {
     std::uint8_t b8[16];
     std::uint16_t b16[8];
     std::uint32_t b32[4];
     std::uint64_t b64[2];
 
     static void
-    set_rfc4122_bits(uuid_t &buf) {
+    set_rfc4122_bits(uuid_value_t &buf) {
       // UUID v4 uses four version bits and the RFC 4122 variant bits.
       buf.b8[6] = static_cast<std::uint8_t>((buf.b8[6] & 0x0F) | 0x40);
       buf.b8[8] = static_cast<std::uint8_t>((buf.b8[8] & 0x3F) | 0x80);
     }
 
-    static uuid_t
+    static uuid_value_t
     generate(std::default_random_engine &engine) {
       std::uniform_int_distribution<std::uint8_t> dist(0, std::numeric_limits<std::uint8_t>::max());
 
-      uuid_t buf;
+      uuid_value_t buf;
       for (auto &el : buf.b8) {
         el = dist(engine);
       }
@@ -47,9 +47,9 @@ namespace uuid_util {
       return buf;
     }
 
-    static uuid_t
+    static uuid_value_t
     generate() {
-      uuid_t buf {};
+      uuid_value_t buf {};
       if (RAND_bytes(buf.b8, sizeof(buf.b8)) == 1) {
         set_rfc4122_bits(buf);
         return buf;
@@ -68,7 +68,7 @@ namespace uuid_util {
     string() const {
       std::string result;
 
-      result.reserve(sizeof(uuid_t) * 2 + 4);
+      result.reserve(sizeof(uuid_value_t) * 2 + 4);
 
       auto hex = util::hex(*this, true);
       auto hex_view = hex.to_string_view();
@@ -93,17 +93,17 @@ namespace uuid_util {
     }
 
     constexpr bool
-    operator==(const uuid_t &other) const {
+    operator==(const uuid_value_t &other) const {
       return b64[0] == other.b64[0] && b64[1] == other.b64[1];
     }
 
     constexpr bool
-    operator<(const uuid_t &other) const {
+    operator<(const uuid_value_t &other) const {
       return (b64[0] < other.b64[0] || (b64[0] == other.b64[0] && b64[1] < other.b64[1]));
     }
 
     constexpr bool
-    operator>(const uuid_t &other) const {
+    operator>(const uuid_value_t &other) const {
       return (b64[0] > other.b64[0] || (b64[0] == other.b64[0] && b64[1] > other.b64[1]));
     }
   };

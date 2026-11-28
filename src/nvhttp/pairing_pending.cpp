@@ -255,7 +255,7 @@ namespace nvhttp::pairing_pending {
     make_request_id_locked() {
       std::string id;
       do {
-        id = uuid_util::uuid_t::generate().string();
+        id = uuid_util::uuid_value_t::generate().string();
       } while (entries.find(id) != entries.end());
       return id;
     }

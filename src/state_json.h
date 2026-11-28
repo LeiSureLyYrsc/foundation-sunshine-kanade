@@ -98,7 +98,7 @@ namespace state_json {
       if (!update(document)) return report("merge");
       const auto contents = document.dump(2) + '\n';
       auto temporary = target;
-      temporary += ".tmp-" + uuid_util::uuid_t::generate().string();
+      temporary += ".tmp-" + uuid_util::uuid_value_t::generate().string();
 #ifdef _WIN32
       if (contents.size() > MAXDWORD) return report("write_size");
       // Keep an existing file's explicit DACL on its new sibling before writing
