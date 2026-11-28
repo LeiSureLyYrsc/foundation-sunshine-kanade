@@ -401,8 +401,21 @@ class PanelBuildTest(unittest.TestCase):
         self.assertEqual(self.job["if"], "needs.changes.outputs.build == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.gui_run_id != '')")
         self.assertEqual(self.job["uses"], "./.github/workflows/build-pinned-panel.yml")
 
+    def test_paired_debug_gui_is_rejected_with_either_publication_input(self):
+        guard = step(self.jobs["changes"], "Reject publishing a paired GUI debug build")
+        self.assertEqual(guard["env"]["GUI_RUN_ID"], "${{ inputs.gui_run_id }}")
+        self.assertEqual(guard["env"]["PUBLISH"], "${{ inputs.publish }}")
+        self.assertEqual(guard["env"]["PUBLISH_STABLE"], "${{ inputs.publish_stable }}")
+        self.assertIn('"$EVENT" == workflow_dispatch && -n "$GUI_RUN_ID"', guard["run"])
+        self.assertIn('"$PUBLISH" == true || "$PUBLISH_STABLE" == true', guard["run"])
+        self.assertIn("cannot be combined with publish or publish_stable", guard["run"])
+
     def test_it_passes_the_version_from_changes_and_all_consumers_wait_for_it(self):
         self.assertEqual(self.job["with"]["version"], "${{ needs.changes.outputs.panel_version }}")
+        changes = self.jobs["changes"]
+        checkout = step(changes, "Checkout the CI scripts")["with"]["sparse-checkout"]
+        self.assertEqual(checkout, "scripts/ci")
+        self.assertTrue(pathlib.Path("scripts/ci/panel-version.txt").is_relative_to(pathlib.Path(checkout)))
         for name in ("shard", "adapter_config", "build_win"):
             job = self.jobs[name]
             self.assertIn("panel_build", job["needs"], name)
