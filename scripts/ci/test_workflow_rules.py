@@ -3,8 +3,10 @@
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 import yaml
 
@@ -18,6 +20,11 @@ def load():
 
 def step(job, name):
     return next(s for s in job["steps"] if s.get("name") == name)
+
+
+def named_junit_cases(path, expected):
+    """The exact testcase gate used for Node's file-level PASS on a no-match pattern."""
+    return [case for case in ET.parse(path).iter("testcase") if case.get("name") == expected]
 
 
 class PublishTest(unittest.TestCase):
@@ -169,7 +176,8 @@ class ShardTest(unittest.TestCase):
         plan = step(self.jobs["cold_plan"], "Decide")
         self.assertIn('[[ "$EVENT" == schedule ]]', plan["run"])
         self.assertIn("no compiler cache entry for configuration", plan["run"])
-        self.assertEqual(self.jobs["shard"]["if"], "needs.cold_plan.outputs.sharded == 'true'")
+        # The plan still decides whether the ordinary Panel build and shards run.
+        self.assertIn("needs.cold_plan.outputs.sharded == 'true'", self.jobs["shard"]["if"])
 
     def test_the_build_job_waits_for_the_shards(self):
         self.assertIn("shard", self.jobs["build_win"]["needs"])
@@ -203,6 +211,9 @@ class ShardTest(unittest.TestCase):
         for item in ("web/index.html", "gui/sunshine-gui.exe", "gui/alkaidlab-plugin-stylus.dll"):
             self.assertIn(f"Sunshine/assets/{item}", package)
         self.assertIn('if ! grep -Fxq "$required" portable-files.txt;', package)
+        self.assertIn("Sunshine/licenses/foundation-panel/LICENSE", package)
+        self.assertIn("verify-packaged-panel.py", package)
+        self.assertIn("--archive ./cpack_artifacts/Sunshine.zip", package)
         self.assertIn("artifacts/portable-build-inputs.json", step(build, "Upload Artifacts")["with"]["path"])
 
     def test_the_shards_configure_like_the_build_job_apart_from_what_only_orders_the_objects(self):
@@ -264,7 +275,7 @@ class ShardTest(unittest.TestCase):
         for restore in restores:
             self.assertIn("ccache-windows-\n", restore["with"]["restore-keys"], restore.get("name"))
 
-    def test_the_shard_configure_has_no_token_and_uses_the_pinned_gui_inputs(self):
+    def test_the_shard_configure_has_no_token_and_uses_the_verified_panel_build(self):
         shard = self.jobs["shard"]
         configure = step(shard, "Configure Windows")
         self.assertNotIn("GITHUB_TOKEN", configure["env"])
@@ -274,8 +285,16 @@ class ShardTest(unittest.TestCase):
         self.assertIn('-DGUI_DIR=$GUI_BUNDLE_DIR', configure["run"])
         self.assertIn('${GITHUB_TOKEN:-}', configure["run"])  # fails the step if a token ever reaches it
         names = [x.get("name") for x in shard["steps"]]
-        self.assertLess(names.index("Fetch pinned installer inputs"), names.index("Configure Windows"))
-        self.assertIn("./scripts/fetch-installer-inputs.ps1 -Destination $dest", step(shard, "Fetch pinned installer inputs")["run"])
+        self.assertLess(names.index("Download pinned Panel artifact"), names.index("Configure Windows"))
+        verify = step(shard, "Verify pinned Panel artifact")
+        self.assertIn("scripts/ci/verify-packaged-panel.py", verify["run"])
+        self.assertNotIn("GH_TOKEN", verify.get("env", {}))
+
+    def test_default_source_cmake_disables_local_gui_selection(self):
+        for job in (self.jobs["shard"], self.jobs["adapter_config"], self.jobs["build_win"]):
+            configure = next((item for item in job.get("steps", []) if item.get("name") == "Configure Windows" or "cmake -B build-adapter-config" in item.get("run", "")), None)
+            self.assertIsNotNone(configure, job)
+            self.assertIn("SUNSHINE_PREFER_LOCAL_GUI=OFF", configure["run"])
 
     def test_the_write_token_is_in_the_claim_step_and_nowhere_else_of_the_shard_job(self):
         import json
@@ -369,6 +388,36 @@ class ShardTest(unittest.TestCase):
         self.assertEqual(self.gate(adapter_config="failure"), 1)
 
 
+class PanelBuildTest(unittest.TestCase):
+    """The ordinary source path consumes the same-run Panel build; paired dispatch remains opt-in and independent."""
+
+    def setUp(self):
+        self.workflow = load()
+        self.jobs = self.workflow["jobs"]
+        self.job = self.jobs["panel_build"]
+
+    def test_it_is_the_ordinary_source_path_and_skips_only_for_explicit_pairing(self):
+        self.assertEqual(self.job["needs"], "changes")
+        self.assertEqual(self.job["if"], "needs.changes.outputs.build == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.gui_run_id != '')")
+        self.assertEqual(self.job["uses"], "./.github/workflows/build-pinned-panel.yml")
+
+    def test_it_passes_the_version_from_changes_and_all_consumers_wait_for_it(self):
+        self.assertEqual(self.job["with"]["version"], "${{ needs.changes.outputs.panel_version }}")
+        for name in ("shard", "adapter_config", "build_win"):
+            job = self.jobs[name]
+            self.assertIn("panel_build", job["needs"], name)
+            self.assertIn("needs.panel_build.result", job["if"], name)
+
+    def test_ci_gate_and_every_needs_entry_use_defined_jobs_only(self):
+        self.assertIn("panel_build", self.jobs["ci-gate"]["needs"])
+        declared = set(self.jobs)
+        for name, job in self.jobs.items():
+            needs = job.get("needs", [])
+            needs = [needs] if isinstance(needs, str) else needs
+            self.assertTrue(set(needs) <= declared, f"{name} has undefined needs: {set(needs) - declared}")
+        self.assertNotIn("installer_pin", self.jobs["ci-gate"]["needs"])
+
+
 class SizeBudgetTest(unittest.TestCase):
     def setUp(self):
         self.build = load()["jobs"]["build_win"]
@@ -398,6 +447,98 @@ class SizeBudgetTest(unittest.TestCase):
         names = [s.get("name") for s in self.build["steps"]]
         self.assertGreater(names.index("Keep the symbols of this build"), names.index("Rename release assets"))
 
+
+class PanelContractTest(unittest.TestCase):
+    """The Panel/Core online-mode contract runs when this run packages, on the committed gitlink and Core's reader."""
+
+    def setUp(self):
+        self.workflow = load()
+        self.jobs = self.workflow["jobs"]
+        self.build = self.jobs["build_win"]
+        self.step = step(self.build, "Panel/Core online-mode contract test")
+
+    def test_it_runs_when_this_run_packages_on_both_bundle_sources(self):
+        # package is true on manual paired dispatches as well; the contract must not depend on the GUI bundle input.
+        self.assertEqual(self.step["if"], "needs.changes.outputs.package == 'true'")
+
+    def test_it_uses_the_committed_panel_fixture_and_exact_shared_case_without_a_bundle_or_token(self):
+        # The Panel path is inside the already checked-out submodule; Core is resolved from the workspace to an absolute path.
+        self.assertEqual(self.step["env"]["PANEL_CONTRACT"],
+                         "src_assets/common/sunshine-control-panel/src/renderer/ctxmenu/trayOnlineMode.test.js")
+        self.assertIn("kanadeOnlineMode.js", self.step["env"]["CORE_CONTRACT"])
+        self.assertIn("FOUNDATION_ONLINE_WEB_CONTRACT", self.step["run"])
+        self.assertIn("Resolve-Path", self.step["run"])
+        self.assertNotIn("GUI_BUNDLE_DIR", self.step["run"])
+        self.assertNotIn("GH_TOKEN", self.step.get("env", {}))
+        run = self.step["run"]
+        case = "the WebUI and tray project the same contract fixtures"
+        self.assertEqual(self.step["env"]["PANEL_CONTRACT_CASE"], case)
+        self.assertIn(f"$pattern = '^{case}$'", run)
+        self.assertIn("node --test --test-name-pattern $pattern", run)
+        self.assertIn("SelectNodes(\"//testcase[@name='$env:PANEL_CONTRACT_CASE']\")", run)
+        self.assertIn("$cases.Count -ne 1", run)
+        self.assertIn("report-junit.py --title \"Panel/Core online-mode contract\" --min-tests 1", run)
+        self.assertNotIn("--allowed-skips", run)
+
+    def test_exact_case_and_reporter_reject_no_match_missing_skip_and_failure(self):
+        case = self.step["env"]["PANEL_CONTRACT_CASE"]
+        reporter = WORKFLOW.parents[2] / "scripts/ci/report-junit.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            success = root / "success.xml"
+            success.write_text(f'<testsuites><testcase name="{case}"/></testsuites>', encoding="utf-8")
+            no_match = root / "no-match.xml"
+            # Current Node emits this file-level PASS testcase when --test-name-pattern matches no declared test.
+            no_match.write_text('<testsuites><testcase name="D:\\panel\\trayOnlineMode.test.js"/></testsuites>', encoding="utf-8")
+            missing = root / "missing.xml"
+            missing.write_text("<testsuites/>", encoding="utf-8")
+            self.assertEqual(len(named_junit_cases(success, case)), 1)
+            self.assertEqual(named_junit_cases(no_match, case), [])
+            self.assertEqual(named_junit_cases(missing, case), [])
+        for status, xml in (
+            ("skipped", f'<testsuites><testcase name="{case}"><skipped/></testcase></testsuites>'),
+            ("failed", f'<testsuites><testcase name="{case}"><failure message="broken"/></testcase></testsuites>'),
+            ("missing", None),
+        ):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+                report = pathlib.Path(tmp) / "panel-contract-junit.xml"
+                if xml is not None:
+                    report.write_text(xml, encoding="utf-8")
+                result = subprocess.run(
+                    [sys.executable, str(reporter), "--title", "Panel/Core online-mode contract", "--min-tests", "1", str(report)],
+                    cwd=WORKFLOW.parents[2], capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0, f"contract {status} must fail")
+                expected = "unexpected skips" if status == "skipped" else "1 failed" if status == "failed" else "Unreadable test report"
+                self.assertIn(expected, result.stdout)
+
+
+class NativeTestsReportTest(unittest.TestCase):
+    """ctest reports once: a step that kept it from starting is not a second failure, a missing report is still one."""
+
+    def setUp(self):
+        self.build = load()["jobs"]["build_win"]
+        self.run = step(self.build, "Run native tests")
+        self.report = step(self.build, "Report native tests")
+
+    def test_ctest_report_runs_only_after_execution_and_a_missing_report_still_fails(self):
+        self.assertEqual(self.run["id"], "native_tests")
+        self.assertIsNone(self.run.get("continue-on-error"))
+        self.assertIsNone(self.report.get("continue-on-error"))
+        # `success` and `failure` both mean ctest executed; the report then reads ctest.xml as before and fails on it.
+        self.assertEqual(self.report["if"],
+                         "always() && contains(fromJSON('[\"success\",\"failure\"]'), steps.native_tests.outcome)")
+        self.assertIn("python scripts/ci/report-junit.py --title \"Native tests\" --min-tests 80", self.report["run"])
+        self.assertIn("--allowed-skips scripts/ci/allowed-skips.txt ctest.xml", self.report["run"])
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = pathlib.Path(tmp) / "ctest.xml"
+            result = subprocess.run(
+                [sys.executable, str(WORKFLOW.parents[2] / "scripts/ci/report-junit.py"),
+                 "--title", "Native tests", "--min-tests", "1", str(missing)],
+                cwd=WORKFLOW.parents[2], capture_output=True, text=True,
+            )
+        self.assertNotEqual(result.returncode, 0, "a report missing after ctest ran must still fail")
+        self.assertIn("Unreadable test report", result.stdout)
 
 if __name__ == "__main__":
     unittest.main()
