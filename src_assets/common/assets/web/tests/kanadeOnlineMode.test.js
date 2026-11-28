@@ -59,6 +59,29 @@ test('refresh and native PIN remain available even when integration is missing o
   assert.equal(kanadeOnlineTexts('zh-CN').panel.title, '在线模式')
 })
 
+test('each language has a second line for the row of this page: the compact navigation never draws undefined', () => {
+  // zh-CN and every other locale: the row's second line is a sentence about this page, not a missing value
+  for (const locale of ['zh-CN', 'zh-TW', 'en', 'en-GB', 'de']) {
+    const subtitle = kanadeOnlineTexts(locale).panel.subtitle
+    assert.equal(typeof subtitle, 'string', `${locale}: subtitle`)
+    assert.notEqual(subtitle.trim(), '', `${locale}: subtitle is empty`)
+    assert.notEqual(subtitle, 'undefined', `${locale}: subtitle is the string undefined`)
+  }
+  assert.equal(kanadeOnlineTexts('en').panel.subtitle, 'Cloud approval, native PIN')
+  assert.equal(kanadeOnlineTexts('zh-CN').panel.subtitle, '云端批准、原生 PIN')
+})
+
+test('the scope of the two ways in is written where the panel shows it: the companion approves, Foundation takes the PIN', () => {
+  for (const locale of ['zh-CN', 'en']) {
+    const scope = kanadeOnlineTexts(locale).note.scope
+    assert.equal(typeof scope, 'string')
+    assert.match(scope, /companion|伴随程序/, `${locale}: names the program that approves`)
+    assert.match(scope, /PIN/, `${locale}: names the native PIN`)
+  }
+  const panel = readFileSync(new URL('../components/kanade/KanadeOnlinePanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /T\.note\.scope/, 'the scope note is drawn')
+})
+
 test('the authenticated Web shell embeds the view and uses the existing PIN flow', () => {
   const shell = readFileSync(new URL('../views/WebShell.vue', import.meta.url), 'utf8')
   const view = readFileSync(new URL('../views/OnlineMode.vue', import.meta.url), 'utf8')
@@ -66,4 +89,15 @@ test('the authenticated Web shell embeds the view and uses the existing PIN flow
   assert.match(view, /apiJson\('\/api\/tray\/state'/)
   assert.match(view, /shell\.nav\.go\('pin'\)/)
   assert.doesNotMatch(view, /local-auth\.token|X-Sunshine-Local-Token|http:\/\/|shell\.open/)
+})
+
+test('the row of the page takes its second line from the page itself, through the one helper both lists use', () => {
+  const shell = readFileSync(new URL('../views/WebShell.vue', import.meta.url), 'utf8')
+  // the page names its own line: the settings model has no row for it, so nothing else can supply one
+  assert.match(shell, /'online-mode': \{[^\n]*subtitle: \(locale\) => kanadeOnlineTexts\(locale\)\.panel\.subtitle/)
+  // one resolver for the list pane and the compact hub, and neither reads the model's line directly
+  assert.match(shell, /const pageLine = \(id, p\) => \(typeof p\?\.subtitle === 'function'/)
+  assert.match(shell, /text: pageLine\(pid, p\)/)
+  assert.match(shell, /: pageLine\(id, p\) \}\)\)/)
+  assert.doesNotMatch(shell, /text: settingsList\.lines\.value\[ROW_OF_PAGE\[/)
 })

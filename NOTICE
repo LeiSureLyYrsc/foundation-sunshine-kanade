@@ -11,6 +11,12 @@ The Endfield direct start in tools/sparxie-launch (DecoyParent.cs) ports the lau
 
 The Web UI and the control panel are built with foundation-ui (https://github.com/AlkaidLab/foundation-ui), which is licensed under the Mozilla Public License 2.0; the Source Code Form of foundation-ui and the text of that licence are available at that address. As section 3.3 of the MPL-2.0 allows, foundation-ui is distributed here together with the GPL-3.0 code of this project; the files of foundation-ui stay under MPL-2.0 and the rest of this project stays under GPL-3.0.
 
+The Windows GUI and its integration sources are available from
+https://github.com/LeiSureLyYrsc/foundation-panel-kanade at the Panel commit
+recorded in portable-build-inputs.json. That revision includes the build-time
+changes to the two foundation-ui tray components (trayStartPageCompat.js).
+The Panel's MIT notice is distributed with the GUI under licenses/foundation-panel/.
+
 Third-party binaries in the Windows packages
 
 The Windows installer and portable ZIP include the following third-party

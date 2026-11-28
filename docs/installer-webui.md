@@ -205,8 +205,8 @@ the default folder) has no such parent. A folder directly on the drive or a miss
 
 ## Packaging
 
-1. Panel repo: `npm run build:installer-pages` (vite, `FOUNDATION_UI_DIR` = the foundation-ui checkout with the
-   pages), then `cargo build --release --manifest-path installer-ui/Cargo.toml` in `msvc-env.cmd`. Output:
+1. Panel repo: install the locked npm dependencies, run `npm run build:installer-pages`,
+   then `cargo build --release --locked --manifest-path installer-ui/Cargo.toml` in `msvc-env.cmd`. Output:
    `installer-ui/target/release/foundation-setup-ui.exe`, or `%CARGO_TARGET_DIR%`.
    `scripts/build-setup-ui.ps1` runs `scripts/ci/prune-setup-ui.py` on `dist-installer` between the two: the pages
    import the whole foundation-ui stylesheet, which carries the clock components and their four fonts, and the
@@ -220,19 +220,14 @@ the default folder) has no such parent. A folder directly on the drive or a miss
 
 ### CI (`.github/workflows/main.yml`, job Windows)
 
-The workflow makes the same package. The setup UI comes from `scripts/fetch-setup-ui.ps1` when `scripts/installer-inputs.json`
-has a `setupUi` entry for the committed Panel submodule commit and `scripts/ci/foundation-ui.sha`: the Panel repository's workflow
-`setup-ui.yml` builds `foundation-setup-ui.exe` per Panel commit and foundation-ui commit and publishes it, with a build-provenance
-attestation, to the release `setup-ui` (under 10 s to download and verify instead of about 3.5 min to build). The script checks the
-pinned sha256 and runs `gh attestation verify --repo <repository> --signer-workflow <repository>/.github/workflows/setup-ui.yml
---source-digest <Panel commit> --source-ref refs/heads/main`; a file that fails either check fails the job. When there is no matching asset (no entry, a
-submodule or foundation-ui bump that has no published build yet, a failed download), or when a manual run sets
-`build_setup_ui_from_submodule`, `scripts/build-setup-ui.ps1` builds the setup UI from the committed Panel submodule instead.
-To adopt a new build: run the Panel workflow (`setup-ui.yml`, optional `foundation_ui_sha`) for the new commits, then update
-`setupUi` (`commit`, `foundationUi`, `asset`, `sha256`) together with the submodule bump.
-`scripts/fetch-installer-inputs.ps1` downloads the Panel GUI bundle, pinned by tag and sha256 in
-`scripts/installer-inputs.json` (the pinned Panel commit must equal the submodule, so a submodule bump fails the job until the
-pin moves with it). ISCC writes `Sunshine-engine.exe`; the step "Assemble installer" wraps it with
+This fork builds the setup UI with `scripts/build-setup-ui.ps1` from the committed
+`src_assets/common/sunshine-control-panel` gitlink. The installer pages use **Panel's npm lock**;
+a missing `MInstaller.vue` is a build failure, not permission to ship a placeholder. Core's WebUI
+uses its own `scripts/ci/foundation-ui.sha`. The setup UI is not the tray: the default workflow
+builds the tray GUI and its native plugin separately from the same Panel commit and verifies
+them before packaging. See [Windows GUI inputs](paired-gui-build.md).
+
+ISCC writes `Sunshine-engine.exe`; the step "Assemble installer" wraps it with
 `append_installer_payload.py --ui` and checks the footer hashes and that no `wv2` section is there. The step "Installer
 WebView2 download and signature check" runs `--selftest-webview2 <dir>` of the finished installer: it downloads the
 bootstrapper from Microsoft's link, checks that it is signed by Microsoft Corporation, deletes it, and checks that an

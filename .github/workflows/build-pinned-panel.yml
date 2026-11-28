@@ -1,0 +1,117 @@
+name: Build pinned Panel input
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: ASCII release version to inject into the Panel GUI and Stylus plugin
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-pinned-panel:
+    name: Build pinned Panel input
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.panel-deps/target
+      PANEL_DEPENDENCY_DIR: ${{ github.workspace }}/.panel-deps
+    steps:
+      - name: Keep LF line endings
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - name: Checkout the calling Core commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve the committed Panel URL and gitlink
+        id: panel-pin
+        shell: pwsh
+        run: ./scripts/ci/build-pinned-panel.ps1 -Mode ResolvePin
+
+      - name: Validate the injected ASCII version
+        shell: pwsh
+        env:
+          PANEL_BUILD_VERSION: ${{ inputs.version }}
+        run: ./scripts/ci/build-pinned-panel.ps1 -Mode ValidateVersion -Version $env:PANEL_BUILD_VERSION
+
+      - name: Checkout the committed Panel gitlink
+        uses: actions/checkout@v4
+        with:
+          repository: LeiSureLyYrsc/foundation-panel-kanade
+          ref: ${{ steps.panel-pin.outputs.commit }}
+          path: .panel-source
+          persist-credentials: false
+          submodules: false
+
+      - name: Verify the Panel checkout HEAD
+        shell: pwsh
+        env:
+          EXPECTED_PANEL_COMMIT: ${{ steps.panel-pin.outputs.commit }}
+        run: ./scripts/ci/build-pinned-panel.ps1 -Mode VerifyCheckout -ExpectedCommit $env:EXPECTED_PANEL_COMMIT
+
+      - name: Select locked tools
+        uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3.6.3
+        with:
+          version: 2026.11.9
+          working_directory: .panel-source
+
+      - name: Activate MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Install pinned Panel dependencies
+        working-directory: .panel-source
+        run: just setup
+
+      - name: Inject the run version without changing dependencies
+        shell: pwsh
+        env:
+          PANEL_BUILD_VERSION: ${{ inputs.version }}
+          EXPECTED_PANEL_COMMIT: ${{ steps.panel-pin.outputs.commit }}
+        run: ./../scripts/ci/build-pinned-panel.ps1 -Mode InjectVersion -Version $env:PANEL_BUILD_VERSION -ExpectedCommit $env:EXPECTED_PANEL_COMMIT
+        working-directory: .panel-source
+
+      # just setup's pinned settings path is process-local; settings-env writes it to GITHUB_ENV for
+      # the renderer build and the explicit required-data gate below.
+      - name: Pin settings data for the renderer build
+        working-directory: .panel-source
+        run: node scripts/dev-env.mjs settings-env
+
+      - name: Build the renderer with pinned settings data
+        working-directory: .panel-source
+        env:
+          PANEL_REQUIRE_SETTINGS_DATA: '1'
+        run: npm run build:renderer
+
+      - name: Build the native Stylus plugin (release)
+        working-directory: .panel-source
+        shell: pwsh
+        run: ./scripts/build-native-plugins.ps1 -Configuration Release -Target x86_64-pc-windows-msvc
+
+      - name: Build the GUI (release, locked dependencies)
+        working-directory: .panel-source
+        run: cargo build --locked --manifest-path src-tauri/Cargo.toml --release --target x86_64-pc-windows-msvc
+
+      - name: Verify versions and prepare the pinned input artifact
+        shell: pwsh
+        env:
+          PANEL_BUILD_VERSION: ${{ inputs.version }}
+          EXPECTED_PANEL_COMMIT: ${{ steps.panel-pin.outputs.commit }}
+          PANEL_RUN_ID: ${{ github.run_id }}
+          PANEL_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: ./scripts/ci/build-pinned-panel.ps1 -Mode PackageArtifact -Version $env:PANEL_BUILD_VERSION -ExpectedCommit $env:EXPECTED_PANEL_COMMIT -RunId $env:PANEL_RUN_ID -RunAttempt $env:PANEL_RUN_ATTEMPT
+
+      - name: Upload pinned Panel inputs
+        uses: actions/upload-artifact@v7
+        with:
+          name: pinned-panel-input
+          path: pinned-panel-input
+          if-no-files-found: error
+          retention-days: 30

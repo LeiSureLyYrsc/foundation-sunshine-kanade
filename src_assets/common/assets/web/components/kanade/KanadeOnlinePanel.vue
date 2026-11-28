@@ -27,7 +27,10 @@
         @click="emitAction(action)"
       />
     </MGroup>
-    <MFooter>{{ T.panel.description }} {{ supported ? T.note.per_connection : T.note.absence }}</MFooter>
+    <!-- Where each of the two ways in is: the cloud request is answered in the companion, the native PIN is entered in
+         Foundation, and this panel only reads — so the two entries above are ways in, not approvals. -->
+    <MFooter>{{ T.panel.description }} {{ T.note.scope }}</MFooter>
+    <MFooter>{{ supported ? T.note.per_connection : T.note.absence }}</MFooter>
     <p class="kanade-online__live" role="status" aria-live="polite" aria-atomic="true">{{ liveText }}</p>
   </div>
 </template>

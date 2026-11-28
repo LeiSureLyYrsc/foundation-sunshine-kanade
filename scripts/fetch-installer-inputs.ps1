@@ -12,6 +12,28 @@ param([Parameter(Mandatory)][string]$Destination)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $pins = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'installer-inputs.json') | ConvertFrom-Json
+$gui = $pins.gui
+$panelPath = 'src_assets/common/sunshine-control-panel'
+$repositoryRoot = Join-Path $PSScriptRoot '..'
+if (Test-Path -LiteralPath $Destination) { throw 'Choose a fresh destination' }
+
+# Validate the exact object used below to build the download URL and SHA check.
+if ($gui.repository -isnot [string] -or $gui.tag -isnot [string] -or $gui.asset -isnot [string] -or
+    $gui.commit -isnot [string] -or $gui.sha256 -isnot [string] -or
+    $gui.repository -cnotmatch '\A[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\z' -or
+    $gui.asset -cne 'sunshine-gui-windows-x64.zip' -or $gui.tag -cnotmatch '\Av[0-9A-Za-z][0-9A-Za-z._+-]*\z' -or
+    $gui.commit -cnotmatch '\A[0-9a-f]{40}\z' -or $gui.sha256 -cnotmatch '\A[0-9a-f]{64}\z') {
+    throw 'Invalid Panel GUI pin: check repository, tag, asset, commit and sha256'
+}
+$url = git -C $repositoryRoot config --blob HEAD:.gitmodules --get "submodule.$panelPath.url"
+if ($LASTEXITCODE -ne 0 -or $url -cne "https://github.com/$($gui.repository).git") {
+    throw 'The committed Panel submodule URL does not match the authorized release source'
+}
+$entry = git -C $repositoryRoot ls-tree HEAD $panelPath
+if ($LASTEXITCODE -ne 0 -or $entry -notmatch '^160000 commit ([0-9a-f]{40})\s') { throw 'Unable to resolve the committed Panel submodule' }
+if ($Matches[1] -cne $gui.commit) {
+    throw "Panel submodule is at $($Matches[1]) but scripts/installer-inputs.json pins the GUI of $($gui.commit) ($($gui.tag)); bump the pin together with the submodule"
+}
 
 function Get-Pinned([string]$Url, [string]$Path, [string]$Sha256) {
     Invoke-WebRequest -Uri $Url -OutFile $Path -MaximumRetryCount 4 -RetryIntervalSec 5
@@ -19,18 +41,10 @@ function Get-Pinned([string]$Url, [string]$Path, [string]$Sha256) {
     if ($actual -ne $Sha256) { throw "sha256 mismatch for ${Url}: expected $Sha256, got $actual" }
 }
 
-if (Test-Path -LiteralPath $Destination) { throw 'Choose a fresh destination' }
 New-Item -ItemType Directory -Path $Destination | Out-Null
 
-# The Panel pin and the committed Panel submodule must agree.
-$entry = git -C (Join-Path $PSScriptRoot '..') ls-tree HEAD src_assets/common/sunshine-control-panel
-if ($LASTEXITCODE -ne 0 -or $entry -notmatch '^160000 commit ([0-9a-f]{40})\s') { throw 'Unable to resolve the committed Panel submodule' }
-if ($Matches[1] -ne $pins.gui.commit) {
-    throw "Panel submodule is at $($Matches[1]) but scripts/installer-inputs.json pins the GUI of $($pins.gui.commit) ($($pins.gui.tag)); bump the pin together with the submodule"
-}
-
-$guiZip = Join-Path $Destination $pins.gui.asset
-Get-Pinned "https://github.com/$($pins.gui.repository)/releases/download/$($pins.gui.tag)/$($pins.gui.asset)" $guiZip $pins.gui.sha256
+$guiZip = Join-Path $Destination $gui.asset
+Get-Pinned "https://github.com/$($gui.repository)/releases/download/$($gui.tag)/$($gui.asset)" $guiZip $gui.sha256
 Expand-Archive -LiteralPath $guiZip -DestinationPath (Join-Path $Destination 'gui')
 Remove-Item -LiteralPath $guiZip
 foreach ($name in @('sunshine-gui.exe', 'alkaidlab-plugin-stylus.dll')) {
@@ -38,4 +52,4 @@ foreach ($name in @('sunshine-gui.exe', 'alkaidlab-plugin-stylus.dll')) {
     if ($file.Length -eq 0) { throw "Empty required GUI file: $name" }
 }
 
-Write-Output "GUI $($pins.gui.tag) ($($pins.gui.commit)) verified in $Destination"
+Write-Output "GUI $($gui.tag) ($($gui.commit)) verified in $Destination"

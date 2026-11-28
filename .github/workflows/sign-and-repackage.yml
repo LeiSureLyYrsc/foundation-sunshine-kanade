@@ -31,6 +31,19 @@ jobs:
     if: ${{ (github.event_name == 'release' && !github.event.release.prerelease) || github.event_name == 'workflow_dispatch' }}
 
     steps:
+      # This fork has no verifier for a Panel bundle tied to a successful Core
+      # main.yml run. Do not even check out/build source (which otherwise
+      # fetches the upstream latest GUI), request signing, or publish until
+      # that provenance exists. Use the verified unsigned package from a
+      # successful Core main.yml run instead.
+      - name: Fail closed for fork signing without verified Panel provenance
+        if: github.repository == 'LeiSureLyYrsc/foundation-sunshine-kanade'
+        shell: bash
+        run: |
+          echo "::error title=Signed release disabled::This fork cannot publish signed releases until it verifies a Panel source artifact from a successful Core main.yml run at the same commit."
+          echo "Use the verified unsigned package from a successful Core main.yml run instead."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v7
         with:

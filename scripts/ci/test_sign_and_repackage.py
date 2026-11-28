@@ -86,6 +86,17 @@ class SignReleaseStateTest(unittest.TestCase):
         condition = workflow["jobs"]["sign-and-repackage"]["if"]
         self.assertIn("github.event_name == 'release' && !github.event.release.prerelease", condition)
 
+    def test_this_fork_fails_closed_before_build_or_signing_without_panel_provenance(self):
+        workflow = load()
+        steps = workflow["jobs"]["sign-and-repackage"]["steps"]
+        names = [s.get("name") for s in steps]
+        gate = step("Fail closed for fork signing without verified Panel provenance")
+
+        self.assertEqual(gate["if"], "github.repository == 'LeiSureLyYrsc/foundation-sunshine-kanade'")
+        self.assertIn("exit 1", gate["run"])
+        self.assertIn("verified unsigned package", gate["run"])
+        self.assertEqual(names[0], gate["name"], "the fork rejection must be the job's first step")
+
     def test_the_state_is_read_before_it_is_used(self):
         names = [s.get("name") for s in load()["jobs"]["sign-and-repackage"]["steps"]]
         self.assertLess(names.index("Read the release state"), names.index("Configure Windows"))

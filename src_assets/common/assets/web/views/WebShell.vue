@@ -167,7 +167,7 @@ VIEWS.announcements = defineComponent({ name: 'AnnouncementsPage', inheritAttrs:
 // 设置 of the narrow window: every page of the five categories at once, in sections named by the category, so a page is two presses away (the bar entry, the page)
 const hubPages = (id) => (id === 'config'
   ? settingsList.groups.value.flatMap((g) => g.items)
-  : Object.entries(PAGES).filter(([, p]) => p.rail === id && !p.hub).filter(onThisHost).map(([pid, p]) => ({ id: pid, icon: p.icon, label: pageLabel(p), text: settingsList.lines.value[ROW_OF_PAGE[pid]] })))
+  : Object.entries(PAGES).filter(([, p]) => p.rail === id && !p.hub).filter(onThisHost).map(([pid, p]) => ({ id: pid, icon: p.icon, label: pageLabel(p), text: pageLine(pid, p) })))
 VIEWS['settings-hub'] = defineComponent({
   name: 'SettingsHub',
   inheritAttrs: false,
@@ -187,7 +187,7 @@ const SUPPORTING = {}
 const PAGES = {
   home: { rail: 'overview', path: '/', list: false },
   pin: { rail: 'stream', path: '/pin', icon: 'devices', tone: 'tertiary', label: 'navbar.clients' },
-  'online-mode': { rail: 'stream', path: null, hash: 'online-mode', icon: 'public', tone: 'primary', text: (locale) => kanadeOnlineTexts(locale).panel.title },
+  'online-mode': { rail: 'stream', path: null, hash: 'online-mode', icon: 'public', tone: 'primary', text: (locale) => kanadeOnlineTexts(locale).panel.title, subtitle: (locale) => kanadeOnlineTexts(locale).panel.subtitle },
   apps: { rail: 'stream', path: '/apps', icon: 'apps', tone: 'secondary', label: 'navbar.applications' },
   downloads: { rail: 'stream', path: '/downloads', icon: 'download', tone: 'success', label: 'resource_card.client_downloads' },
   config: { rail: 'config', path: '/config', icon: 'tune', tone: 'primary', label: 'navbar.configuration' },
@@ -461,6 +461,9 @@ const settingsList = useSettingsList({ locale: uiLocale, config: live.config, du
 watchEffect(() => { hubLines.value = settingsList.lines.value })
 // the row ids of foundation-ui's rowLines for the pages of the list panes
 const ROW_OF_PAGE = { pin: 'clients', apps: 'apps', downloads: 'downloads', gamepad: 'gamepad', keyboard: 'keyboard', mouse: 'mouse', usb: 'usb', microphone: 'microphone', 'display-output': 'display-output', 'display-modes': 'display-modes', 'display-encoders': 'display-encoders', 'display-hdr': 'display-hdr', 'display-advanced': 'display-advanced', 'audio-output': 'audio-output', vdd: 'vdd', components: 'components', network: 'network', 'latency-clock': 'latency-clock', 'test-tools': 'test-tools', 'stream-timer': 'stream-timer', troubleshooting: 'diagnostics', about: 'help', 'help-page': 'help' }
+// The second line of a row: the shared settings model's line where it has a row for the page, else the page's own words
+// (在线模式 is this shell's page and has no row there; an undefined line left the row without a second line).
+const pageLine = (id, p) => (typeof p?.subtitle === 'function' ? String(p.subtitle(uiLocale.value) || '') : settingsList.lines.value[ROW_OF_PAGE[id]])
 // the pages of a host: the Windows-only ones (HDR, the virtual display) are not offered on another system
 const hostPlatform = computed(() => live.config.value?.platform || 'windows')
 const onThisHost = ([, p]) => !p.windows || hostPlatform.value === 'windows'
@@ -469,7 +472,7 @@ const listGroups = (rail) => (rail === 'config'
   : railRows(rail))
 // the rows of a rail; a page marked `apart` (the 高级 of 显示与视频) is a group of its own at the end of the list
 const railRows = (rail) => {
-  const rows = Object.entries(PAGES).filter(([, p]) => p.rail === rail && !p.hub).filter(onThisHost).map(([id, p]) => ({ id, apart: !!p.apart, icon: p.icon, tone: p.tone, label: pageLabel(p), text: id === 'about' && update.available.value ? aboutTexts(uiLocale.value).available : settingsList.lines.value[ROW_OF_PAGE[id]] }))
+  const rows = Object.entries(PAGES).filter(([, p]) => p.rail === rail && !p.hub).filter(onThisHost).map(([id, p]) => ({ id, apart: !!p.apart, icon: p.icon, tone: p.tone, label: pageLabel(p), text: id === 'about' && update.available.value ? aboutTexts(uiLocale.value).available : pageLine(id, p) }))
   const apart = rows.filter((r) => r.apart)
   return apart.length ? [{ id: rail, items: rows.filter((r) => !r.apart) }, { id: `${rail}-apart`, items: apart }] : [{ id: rail, items: rows }]
 }

@@ -90,6 +90,10 @@ if(WIN32)
         install(FILES "${GUI_DIR}/alkaidlab-plugin-stylus.dll"
             DESTINATION "${SUNSHINE_ASSETS_DIR}/gui"
             COMPONENT gui)
+        # Paired production packages have the locked Panel checkout. Compile-only
+        # jobs may omit that submodule; the final package verifies the license.
+        install(FILES "${SUNSHINE_SOURCE_ASSETS_DIR}/common/sunshine-control-panel/LICENSE"
+            DESTINATION "licenses/foundation-panel" COMPONENT gui OPTIONAL)
         # Tauri may generate this file after CMake configure time. Register an
         # optional install rule now so clean local builds can still include it.
         install(FILES "${GUI_DIR}/WebView2Loader.dll"

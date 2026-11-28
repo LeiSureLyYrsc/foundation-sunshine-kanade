@@ -7,6 +7,13 @@ SCRIPT = pathlib.Path(__file__).resolve().parents[2] / "scripts" / "build-setup-
 
 
 class NativeExitCodes(unittest.TestCase):
+    def test_installer_uses_the_checked_out_panel_and_its_own_installed_pages(self):
+        script = SCRIPT.read_text(encoding="utf-8")
+        self.assertLess(script.index('$actual -cne $expected'), script.index('npm ci'))
+        self.assertLess(script.index('npm ci'), script.index('node_modules/foundation-ui/src/vue/installer/MInstaller.vue'))
+        self.assertLess(script.index('node_modules/foundation-ui/src/vue/installer/MInstaller.vue'), script.index('npm run build:installer-pages'))
+        self.assertNotIn('FOUNDATION_UI_DIR', script)
+
     def test_every_python_step_checks_its_exit_code(self):
         # The script must also run on Windows PowerShell 5.1, which ignores
         # $PSNativeCommandUseErrorActionPreference: a refused prune or strip

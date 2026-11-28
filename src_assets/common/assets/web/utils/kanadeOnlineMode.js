@@ -241,6 +241,8 @@ export function kanadeOnlineActions(options = {}) {
 const EN = {
   panel: {
     title: 'Online mode',
+    /** The second line of the row in the list and in the compact navigation: what this page is about, in a few words. */
+    subtitle: 'Cloud approval, native PIN',
     description: 'Kanade authorization does not replace the native Sunshine PIN.',
   },
   presence: {
@@ -291,7 +293,7 @@ const EN = {
   },
   note: {
     per_connection: 'The Kanade connection, native pairing and streaming above describe this connection only; they are not taken from the host’s client list or its running sessions.',
-    scope: 'The companion and the User Center are separate programs. This panel shows what the host reports and offers the way in; it does not approve requests, sign anything in, or replace the native PIN.',
+    scope: 'Cloud requests are approved in the Kanade companion; the native PIN is entered in Foundation. This panel only shows status.',
     absence: 'You can still use the native PIN and connect over your local network.',
   },
 }
@@ -299,6 +301,8 @@ const EN = {
 const ZH = {
   panel: {
     title: '在线模式',
+    /** The second line of the row in the list and in the compact navigation: what this page is about, in a few words. */
+    subtitle: '云端批准、原生 PIN',
     description: 'Kanade 授权不能代替 Sunshine 原生 PIN。',
   },
   presence: {
@@ -349,7 +353,7 @@ const ZH = {
   },
   note: {
     per_connection: '上面的 Kanade 连接、原生配对和串流只描述这一个连接，不取自主机的客户端列表或正在运行的会话。',
-    scope: 'companion 和 User Center 是独立程序。此面板只显示主机报告的状态并提供入口，不代为批准请求，也不代替原生 PIN。',
+    scope: '云端申请在 Kanade 伴随程序里批准，原生 PIN 在 Foundation 里输入。此面板只显示状态。',
     absence: '你仍可使用原生 PIN，在局域网内连接。',
   },
 }

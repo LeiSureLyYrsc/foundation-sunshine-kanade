@@ -122,7 +122,11 @@ class ClassifyTest(unittest.TestCase):
         self.assertFalse(f["build"] or f["package"])
 
     def test_pull_request_packages_only_for_installer_changes(self):
-        self.assertTrue(classify.classify(["scripts/build-setup-ui.ps1"], "pull_request")["package"])
+        for path in ("scripts/build-setup-ui.ps1", ".github/workflows/build-pinned-panel.yml", "scripts/ci/panel-version.txt",
+                     "scripts/ci/verify-packaged-panel.py", "scripts/ci/build-pinned-panel.ps1"):
+            with self.subTest(path=path):
+                flags = classify.classify([path], "pull_request")
+                self.assertTrue(flags["build"] and flags["package"])
         self.assertFalse(classify.classify(["src/config.cpp"], "pull_request")["package"])
         self.assertTrue(classify.classify(["src/config.cpp"], "push")["package"])
 
