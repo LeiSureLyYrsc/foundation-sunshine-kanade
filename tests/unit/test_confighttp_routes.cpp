@@ -246,7 +246,7 @@ TEST_F(ConfigHttpRoutes, KanadeConfigRouteRequiresAuthValidPairAndPreservesSenti
   EXPECT_EQ(std::ifstream(path).good(), true);
   {
     std::ifstream file(path, std::ios::binary);
-    EXPECT_EQ(std::string { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() }, original);
+    EXPECT_EQ((std::string { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() }), original);
   }
 
   const std::vector<std::string> invalid_bodies {
@@ -266,7 +266,7 @@ TEST_F(ConfigHttpRoutes, KanadeConfigRouteRequiresAuthValidPairAndPreservesSenti
       { { "Content-Type", "application/json" }, { "Authorization", authorization() } });
     EXPECT_EQ(response->status_code, "400 Bad Request");
     std::ifstream file(path, std::ios::binary);
-    EXPECT_EQ(std::string { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() }, original);
+    EXPECT_EQ((std::string { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() }), original);
   }
 
   response = client->request("POST", "/api/config/kanade",
@@ -275,7 +275,7 @@ TEST_F(ConfigHttpRoutes, KanadeConfigRouteRequiresAuthValidPairAndPreservesSenti
   EXPECT_EQ(response->status_code, "403 Forbidden");
   {
     std::ifstream file(path, std::ios::binary);
-    EXPECT_EQ(std::string { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() }, original);
+    EXPECT_EQ((std::string { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() }), original);
   }
 
   response = client->request("POST", "/api/config/kanade",

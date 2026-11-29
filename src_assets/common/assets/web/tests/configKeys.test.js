@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import './helpers/foundationUi.mjs'
+import { searchableCoreSettings } from '../config/settingsData/onlineSearch.js'
 // the settings model lives in the foundation-ui package (the sibling checkout), shared with the control panel
 const { SEARCH_INDEX } = await import('../config/settingsData/index.js')
 const { buildSettingsEntries, searchEntries } = await import('foundation-ui/settings/search.js')
@@ -48,8 +49,9 @@ test('the host config definitions are read (a guard against the pattern going st
 })
 
 test('every host configuration key is searchable, or listed as having no control', () => {
-  const zh = buildSettingsEntries({ index: SEARCH_INDEX, label: (k) => labelOf('zh', k), altLabel: (k) => labelOf('en', k) })
-  const en = buildSettingsEntries({ index: SEARCH_INDEX, label: (k) => labelOf('en', k), altLabel: (k) => labelOf('zh', k) })
+  const rows = (locale, alt) => searchableCoreSettings(buildSettingsEntries({ index: SEARCH_INDEX, label: (k) => labelOf(locale, k), altLabel: (k) => labelOf(alt, k) }), locale)
+  const zh = rows('zh', 'en')
+  const en = rows('en', 'zh')
   const missing = []
   for (const key of hostKeys) {
     const row = zh.find((e) => e.keyName === key)
@@ -65,4 +67,21 @@ test('every host configuration key is searchable, or listed as having no control
 
 test('the no-control list names only keys the host has', () => {
   for (const key of Object.keys(NO_CONTROL)) assert.ok(hostKeys.includes(key), key)
+})
+
+test('unified search opens each Kanade control on the online-mode page', async () => {
+  const { settingDocs } = await import('foundation-ui/search/docs.js')
+  const shell = readFileSync(new URL('../views/WebShell.vue', import.meta.url), 'utf8')
+  const view = readFileSync(new URL('../views/OnlineMode.vue', import.meta.url), 'utf8')
+  assert.match(shell, /searchableCoreSettings\(settingsList\.searchItems\.value, uiLocale\.value\)/)
+  for (const locale of ['zh', 'en']) {
+    const docs = settingDocs(searchableCoreSettings([], locale), { locale })
+    for (const key of ['kanade_enabled', 'kanade_service_url']) {
+      const doc = docs.find((d) => d.key === key)
+      assert.equal(doc.type, 'setting')
+      assert.equal(doc.entry.route, 'online-mode')
+      assert.deepEqual(doc.entry.params, { focus: key })
+      assert.ok(view.includes(`data-cfg="${key}"`))
+    }
+  }
 })

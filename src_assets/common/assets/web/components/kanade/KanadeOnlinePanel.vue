@@ -59,7 +59,9 @@ const T = computed(() => kanadeOnlineTexts(props.locale))
 const presence = computed(() => String(props.state?.presence || 'unavailable'))
 const supported = computed(() => presence.value === 'supported')
 const rows = computed(() => kanadeOnlineRows(props.state))
-const actions = computed(() => kanadeOnlineActions({ state: props.state, busy: props.busy, handlers: props.handlers }))
+// The paired contract also describes desktop intents. This Web status card only handles refresh and PIN;
+// account sign-in is an independent link to the saved service, never a capability derived from this snapshot.
+const actions = computed(() => kanadeOnlineActions({ state: props.state, busy: props.busy }).filter(({ id }) => id === 'refresh' || id === 'native_pin'))
 const presenceText = computed(() => kanadeOnlineText(T.value, `presence.${presence.value}`))
 const rowText = (row) => kanadeOnlineRowText(T.value, row)
 // What changes is announced once: the presence of the state, or the in-flight read.

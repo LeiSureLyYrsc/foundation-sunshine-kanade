@@ -48,7 +48,7 @@ export const KANADE_ONLINE_REFRESH_MS = 30_000
 /** The rows of the panel, in reading order; a tray port draws the same ones. */
 export const KANADE_ONLINE_ROW_IDS = Object.freeze(['component', 'registration', 'control', 'pending', 'transport', 'connection', 'pairing', 'streaming'])
 /** The host-only intents the panel can emit; account sign-in belongs to the page, not this status-only component. */
-export const KANADE_ONLINE_ACTION_IDS = Object.freeze(['refresh', 'native_pin'])
+export const KANADE_ONLINE_ACTION_IDS = Object.freeze(['refresh', 'companion', 'user_center', 'native_pin'])
 
 const COMPONENT_LEVELS = new Set(['available', 'disabled', 'missing', 'incompatible', 'unavailable'])
 const REGISTRATION_LEVELS = new Set(['registered', 'unregistered'])
@@ -203,8 +203,18 @@ export function kanadeOnlineRows(state) {
  * @param {object} [options.handlers] host-provided trusted actions
  */
 export function kanadeOnlineActions(options = {}) {
+  const { state, handlers = {} } = options
+  const blocked = { unsupported: 'unsupported_host', unavailable: 'state_unreadable', stale: 'state_stale' }[state?.presence]
+    || (state?.data?.component && !['available', 'unknown'].includes(state.data.component) ? 'component_unavailable' : '')
+    || (['offline', 'unreachable'].includes(state?.data?.control) ? 'control_offline' : '')
+  const program = (id, handler) => {
+    const reason = blocked || (typeof handlers?.[handler] === 'function' ? '' : 'no_handler')
+    return { id, enabled: !reason, reason }
+  }
   return [
     { id: 'refresh', enabled: options.busy !== true, reason: options.busy === true ? 'busy' : '' },
+    program('companion', 'companion'),
+    program('user_center', 'userCenter'),
     { id: 'native_pin', enabled: true, reason: '' },
   ]
 }

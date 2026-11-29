@@ -98,6 +98,7 @@ import { apiFetch, apiJson } from '../utils/apiFetch.js'
 import { hasOpened, lazyPane } from '../utils/lazyPane.js'
 import { createFramedBack } from '../utils/framedBack.js'
 import { kanadeOnlineTexts } from '../utils/kanadeOnlineMode.js'
+import { searchableCoreSettings } from '../config/settingsData/onlineSearch.js'
 
 const { t, te, locale: uiLocale } = useI18n()
 // While the page is open the server can stop answering: the content area then shows the offline state with the countdown (a dead server cannot be restarted from
@@ -598,7 +599,7 @@ const pageDocsOf = computed(() => Object.entries(PAGES).filter(([id, p]) => p.ic
 // the navigation bar itself: 音频, 显示与视频 ... open their list like the rail does (search for what the bar is called)
 const railDocsOf = computed(() => RAIL.map((r) => ({ id: `rail-${r.id}`, title: t(r.label), icon: r.icon, route: r.id, path: '', keywords: labelOf(String(uiLocale.value).startsWith('zh') ? 'en' : 'zh', r.label), railId: r.id })))
 const searchDocs = computed(() => [
-  ...settingDocs([...railDocsOf.value, ...pageDocsOf.value, ...settingsList.searchItems.value], { prefix: settingsPlace, locale: String(uiLocale.value) }),
+  ...settingDocs([...railDocsOf.value, ...pageDocsOf.value, ...searchableCoreSettings(settingsList.searchItems.value, uiLocale.value)], { prefix: settingsPlace, locale: String(uiLocale.value) }),
   // the big screen opens on the host's own machine: a page anywhere else does not offer the action
   ...actionDocs(String(uiLocale.value), actionHandlers.value, searchT.value.types.action).filter((d) => d.id !== 'action:openDesktop' || bigScreenHere.value),
   ...clientDocs(hostClients.value, { place: railLabel('stream') }),

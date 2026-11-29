@@ -2789,13 +2789,8 @@ namespace config {
         return entry.contains("touch") &&
                entry["touch"].is_object() &&
                entry["touch"].value("enabled", false) == true;
+      }
     }
-    catch (const std::exception &e) {
-      BOOST_LOG(warning) << "Failed to update config: " << e.what();
-      return false;
-    }
-  }
-
     catch (const std::exception &e) {
       BOOST_LOG(warning) << "Failed to read touch profile for client: " << e.what();
     }

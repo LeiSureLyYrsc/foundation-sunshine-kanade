@@ -8,6 +8,7 @@
         <MBanner v-if="saved" tone="success" icon="check">{{ T.settings.savedNotice }}</MBanner>
         <MGroup>
           <MSwitchItem
+            data-cfg="kanade_enabled"
             :model-value="draftEnabled"
             :title="T.settings.mode"
             :text="draftEnabled ? T.settings.enabled : T.settings.disabled"
@@ -15,6 +16,7 @@
             @update:model-value="draftEnabled = $event"
           />
           <MFieldItem
+            data-cfg="kanade_service_url"
             v-model="draftServiceUrl"
             type="url"
             :label="T.settings.serviceUrl"
@@ -59,7 +61,7 @@
 </template>
 
 <script setup>
-import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MBanner, MButton, MChip, MFieldItem, MFooter, MGroup, MIcon, MItem, MPage, MSection, MSwitchItem } from 'foundation-ui/vue'
 import KanadeOnlinePanel from '../components/kanade/KanadeOnlinePanel.vue'
@@ -74,11 +76,18 @@ import { isKanadeServiceOrigin, normalizeKanadeServiceOrigin, kanadeAccountLogin
 const TIMEOUT_MS = 6000
 
 const { locale } = useI18n()
+const props = defineProps({ params: { type: Object, default: null } })
 const shell = inject('webShell', null)
 const T = computed(() => kanadeOnlineTexts(String(locale.value)))
 const state = ref(readKanadeOnlineState(null, { failure: 'read' }))
 const busy = ref(false)
 const loadingSettings = ref(true)
+watch([() => props.params?.focus, loadingSettings], ([key, loading]) => {
+  if (loading || !['kanade_enabled', 'kanade_service_url'].includes(key)) return
+  const row = document.querySelector(`.online-mode-page [data-cfg="${key}"]`)
+  row?.scrollIntoView({ block: 'nearest' })
+  ;(row?.matches('button,input,[role="switch"]') ? row : row?.querySelector('button,input,[role="switch"]'))?.focus()
+}, { flush: 'post' })
 const saving = ref(false)
 const saved = ref(false)
 const loadError = ref('')
