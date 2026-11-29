@@ -63,22 +63,13 @@ namespace {
     std::vector<BYTE> user_sid;
     if (!current_process_user_sid(user_sid)) return false;
 
-    EXPLICIT_ACCESSW entries[2] {};
-    entries[0].grfAccessPermissions = FILE_DELETE_CHILD;
-    entries[0].grfAccessMode = DENY_ACCESS;
-    entries[0].grfInheritance = NO_INHERITANCE;
-    entries[0].Trustee.TrusteeForm = TRUSTEE_IS_SID;
-    entries[0].Trustee.ptstrName = reinterpret_cast<LPWSTR>(user_sid.data());
-    entries[1].grfAccessPermissions = FILE_LIST_DIRECTORY | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY |
-                                       FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES | READ_CONTROL | WRITE_DAC | DELETE | SYNCHRONIZE;
-    entries[1].grfAccessMode = SET_ACCESS;
-    entries[1].grfInheritance = NO_INHERITANCE;
-    entries[1].Trustee.TrusteeForm = TRUSTEE_IS_SID;
-    entries[1].Trustee.ptstrName = reinterpret_cast<LPWSTR>(user_sid.data());
-
-    PACL acl = nullptr;
-    if (SetEntriesInAclW(2, entries, nullptr, &acl) != ERROR_SUCCESS) return false;
-    const auto free_acl = util::fail_guard([&] { LocalFree(acl); });
+    std::vector<BYTE> acl_storage(sizeof(ACL) + 2 * (sizeof(ACCESS_ALLOWED_ACE) + GetLengthSid(user_sid.data())));
+    auto *acl = reinterpret_cast<PACL>(acl_storage.data());
+    if (!InitializeAcl(acl, static_cast<DWORD>(acl_storage.size()), ACL_REVISION) ||
+        !AddAccessDeniedAceEx(acl, ACL_REVISION, NO_INHERITANCE, FILE_DELETE_CHILD, user_sid.data()) ||
+        !AddAccessAllowedAceEx(acl, ACL_REVISION, NO_INHERITANCE,
+          FILE_LIST_DIRECTORY | FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+          user_sid.data())) return false;
     auto wide_path = path.wstring();
     return SetNamedSecurityInfoW(wide_path.data(), SE_FILE_OBJECT,
              DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
@@ -91,7 +82,7 @@ namespace {
     if (!current_process_user_sid(user_sid)) return false;
 
     EXPLICIT_ACCESSW entry {};
-    entry.grfAccessPermissions = FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_DELETE_CHILD |
+    entry.grfAccessPermissions = FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_DELETE_CHILD | DELETE |
                                  FILE_READ_ATTRIBUTES | SYNCHRONIZE;
     entry.grfAccessMode = SET_ACCESS;
     entry.grfInheritance = NO_INHERITANCE;
@@ -862,7 +853,7 @@ TEST_F(SessionAuthRoutes, LocalTokenRotationInvalidatesThePreviousValue) {
   ASSERT_TRUE(confighttp::local_auth_token::initialize());
   const auto current = local_token();
   ASSERT_EQ(current.size(), 64u);
-  EXPECT_NE(current, previous);
+  EXPECT_TRUE(current != previous);
   EXPECT_FALSE(confighttp::local_auth_token::matches(previous));
   EXPECT_TRUE(confighttp::local_auth_token::matches(current));
 }
@@ -925,8 +916,8 @@ TEST_F(SessionAuthRoutes, LocalTokenPublishesAndRotatesWithoutParentDeleteChild)
   EXPECT_EQ(ace_count, 3U) << "token DACL should name only SYSTEM, Administrators, and the publishing user";
   EXPECT_NE(mask & (GENERIC_READ | FILE_READ_DATA), 0U);
   EXPECT_NE(mask & DELETE, 0U) << "the publisher needs file DELETE, not parent DELETE_CHILD, to rename";
-  EXPECT_EQ(mask & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA |
-                    WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD), 0U);
+  EXPECT_EQ(mask & (GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA |
+                    FILE_WRITE_ATTRIBUTES | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD), 0U);
 
   ASSERT_TRUE(confighttp::local_auth_token::initialize());
   const auto second = read_binary_file(token_path);
@@ -943,8 +934,8 @@ TEST_F(SessionAuthRoutes, LocalTokenPublishesAndRotatesWithoutParentDeleteChild)
   ASSERT_TRUE(file_ace_mask_for_sid(restricted_path, user_sid.data(), mask, ace_count));
   EXPECT_EQ(ace_count, 3U);
   EXPECT_NE(mask & (GENERIC_READ | FILE_READ_DATA), 0U);
-  EXPECT_EQ(mask & (DELETE | GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA |
-                    WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD), 0U);
+  EXPECT_EQ(mask & (DELETE | GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA |
+                    FILE_WRITE_ATTRIBUTES | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD), 0U);
 }
 
 TEST_F(SessionAuthRoutes, FailedFirstLocalTokenPublicationLeavesNoAuthenticationOrTemporaryFile) {
@@ -975,7 +966,6 @@ TEST_F(SessionAuthRoutes, AdministratorOwnedLegacyTokenCannotBeReplaced) {
   const auto restore_directory_acl = util::fail_guard([&] {
     EXPECT_TRUE(allow_current_user_delete_child(publication_directory));
   });
-  const auto cleanup_directory_acl = util::fail_guard([&] { allow_current_user_delete_child(publication_directory); });
   const auto token_path = publication_directory / "local-auth.token";
   const auto owner_error = make_administrator_owned_read_only_file(token_path);
   if (owner_error != ERROR_SUCCESS) {
@@ -983,12 +973,14 @@ TEST_F(SessionAuthRoutes, AdministratorOwnedLegacyTokenCannotBeReplaced) {
   }
 
   const auto previous_config = config::sunshine.config_file;
+  const auto previously_cached_token = local_token();
+  ASSERT_EQ(previously_cached_token.size(), 64U);
   config::sunshine.config_file = (publication_directory / "sunshine.conf").string();
   const auto restore_config = util::fail_guard([&] { config::sunshine.config_file = previous_config; });
   EXPECT_FALSE(confighttp::local_auth_token::initialize());
-  EXPECT_FALSE(confighttp::local_auth_token::matches(local_token()));
+  EXPECT_FALSE(confighttp::local_auth_token::matches(previously_cached_token));
   const auto contents = read_binary_file(token_path);
-  EXPECT_EQ(contents, "administrator-owned-previous-token");
+  EXPECT_TRUE(contents == "administrator-owned-previous-token");
   EXPECT_FALSE(has_local_token_temporary(publication_directory));
 }
 
@@ -1046,9 +1038,9 @@ TEST_F(SessionAuthRoutes, SystemHostGrantsTheInteractiveGuiUserAccessToTheLocalT
   DWORD ace_count = 0;
   ASSERT_TRUE(file_ace_mask_for_sid(directory / "local-auth.token", user->User.Sid, user_mask, ace_count));
   EXPECT_EQ(ace_count, 3U) << "SYSTEM mode should grant only SYSTEM, Administrators, and the GUI user";
-  EXPECT_NE(user_mask & GENERIC_READ, 0U);
-  EXPECT_EQ(user_mask & (DELETE | GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA |
-                        WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD), 0U)
+  EXPECT_NE(user_mask & (GENERIC_READ | FILE_READ_DATA), 0U);
+  EXPECT_EQ(user_mask & (DELETE | GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA |
+                        FILE_WRITE_ATTRIBUTES | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD), 0U)
     << "the GUI user may read a SYSTEM-published token but must not publish, delete, or alter its ACL";
 
   const auto token = local_token();

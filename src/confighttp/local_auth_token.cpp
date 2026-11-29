@@ -8,8 +8,8 @@
  * [ds5-ms-acl-20261107] [ds5-ms-set-entries-acl-20261107]. For a non-SYSTEM
  * local-token publisher only, the user ACE also grants DELETE so the publisher
  * can atomically rename its own file; SYSTEM-published GUI access and other
- * restricted files remain read-only. The Windows file is
- * created with that descriptor and replaced atomically using the documented
+ * restricted files remain read-only. The Windows file is created with that
+ * descriptor and replaced atomically using the documented
  * file APIs [ds5-ms-createfilew-20261107] [ds5-ms-movefileexw-20261107]. POSIX
  * files use owner-only mode bits [ds5-posix-chmod-20261107]. The value is
  * compared with OpenSSL's constant-time primitive
@@ -174,7 +174,10 @@ namespace confighttp::local_auth_token {
     }
 
     bool
-    make_security_material(security_material_t &material, const user_identity_t &identity, const char *file_kind, bool local_token) {
+    make_security_material(security_material_t &material,
+      const user_identity_t &identity,
+      const char *file_kind,
+      bool local_token) {
       if (!make_well_known_sid(WinLocalSystemSid, material.system_sid_storage, material.system_sid, file_kind) ||
           !make_well_known_sid(WinBuiltinAdministratorsSid,
             material.administrators_sid_storage,
