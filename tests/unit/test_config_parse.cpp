@@ -59,6 +59,13 @@ encoder = nvenc# ordinary comment
   EXPECT_EQ(parsed.at("encoder"), "nvenc");
 }
 
+TEST(ConfigParse, OnlyTrimsWhitespaceSeparatingAScalarFromItsComment) {
+  const auto parsed = config::parse_config("quoted = \"value #  \" \t# comment\r\nuncommented = value \t\r\nnext = true  # comment");
+  EXPECT_EQ(parsed.at("quoted"), "\"value #  \"");
+  EXPECT_EQ(parsed.at("uncommented"), "value \t");
+  EXPECT_EQ(parsed.at("next"), "true");
+}
+
 TEST(ConfigParse, ClientSettingsAreNormalizedBeforePersistence) {
   temporary_clients_config_t temporary_config;
   constexpr auto expected = R"([{"name":"Display #1","uuid":"client-1"}])";

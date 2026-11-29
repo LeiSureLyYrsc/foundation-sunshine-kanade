@@ -799,8 +799,8 @@ namespace config {
   parse_option(std::string_view::const_iterator begin, std::string_view::const_iterator end) {
     begin = std::find_if_not(begin, end, whitespace);
     auto endl = std::find_if(begin, end, endline);
-    auto endc = find_comment(begin, endl);
-    endc = std::find_if(std::make_reverse_iterator(endc), std::make_reverse_iterator(begin), std::not_fn(whitespace)).base();
+    const auto comment = find_comment(begin, endl);
+    const auto endc = std::find_if(std::make_reverse_iterator(comment), std::make_reverse_iterator(begin), std::not_fn(whitespace)).base();
 
     auto eq = std::find(begin, endc, '=');
     if (eq == endc || eq == begin) {
@@ -814,9 +814,12 @@ namespace config {
       return std::make_pair(endl, std::nullopt);
     }
 
+    // Trim only the separator before an inline comment, not an uncommented scalar's trailing spaces.
+    auto value_end = comment == endl ? endl : endc;
     // Lists might contain newlines
     if (*begin_val == '[') {
       endl = skip_list(begin_val + 1, end);
+      value_end = endl;
 
       // Check if we reached the end of the file without finding a closing bracket
       // We know we have a valid closing bracket if:
@@ -830,7 +833,7 @@ namespace config {
 
     return std::make_pair(
       endl,
-      std::make_pair(to_string(begin, end_name), to_string(begin_val, endl)));
+      std::make_pair(to_string(begin, end_name), to_string(begin_val, value_end)));
   }
 
   std::unordered_map<std::string, std::string>
