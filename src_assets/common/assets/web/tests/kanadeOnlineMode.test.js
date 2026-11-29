@@ -22,6 +22,19 @@ const tray = (patch = {}) => ({ capabilities: ['state-v1', 'kanade-v1'], kanade:
 const read = (snapshot) => readKanadeOnlineState(snapshot, { now })
 const levels = (state) => Object.fromEntries(kanadeOnlineRows(state).map(({ id, level }) => [id, level]))
 
+test('host setup and server login are distinct instructions, not observed status', () => {
+  const view = readFileSync(new URL('../views/OnlineMode.vue', import.meta.url), 'utf8')
+  assert.match(view, /<code>python -m kanade\.companion --foundation-config "sunshine\.conf"<\/code>/)
+  for (const locale of ['en', 'zh']) {
+    const { settings, field } = kanadeOnlineTexts(locale)
+    assert.match(settings.description, /Local network streaming works without Kanade|仅在局域网串流时，无需启用/)
+    assert.match(settings.accountHint, /\/account/)
+    assert.match(settings.setupEnroll, /approve connection requests|批准连接请求/)
+    assert.match(settings.connectorUnknown, /Not reported|未报告/)
+    assert.notEqual(field.registration, settings.connector)
+  }
+})
+
 test('old Core, unreadable response and wrong contract version are distinguishable', () => {
   assert.equal(read({ capabilities: ['state-v1'] }).reason, 'no_capability')
   assert.equal(read({ kanade: tray().kanade }).reason, 'capability_missing')

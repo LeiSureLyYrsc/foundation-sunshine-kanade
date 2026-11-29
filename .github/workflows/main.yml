@@ -1309,6 +1309,12 @@ jobs:
         shell: msys2 {0}
         run: python scripts/ci/check-windows-release.py build/sunshine.exe
 
+      - name: Check compiled native tray icon (no service or Explorer required)
+        shell: pwsh
+        run: |
+          $tray = Start-Process -FilePath 'build/tools/sunshine-tray.exe' -ArgumentList '--check-icon' -PassThru -Wait
+          if ($tray.ExitCode -ne 0) { throw "Tray resource smoke failed: $($tray.ExitCode)" }
+
       # The display and audio helpers are about 1 MB of code with either compiler. A build that links the wrong library into
       # them (Clang/LLD once loaded the Asio/Beast/OpenSSL object: 5 MB of code) is caught here, not by a reader of the package size.
       - name: Check helper executable sizes

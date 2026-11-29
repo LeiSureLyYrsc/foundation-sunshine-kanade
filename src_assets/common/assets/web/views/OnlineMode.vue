@@ -44,14 +44,20 @@
           </a>
           <span v-else class="kanade-settings__no-login">{{ T.settings.noLogin }}</span>
         </div>
+        <MFooter v-if="accountLoginUrl">{{ T.settings.accountHint }}</MFooter>
         <MFooter v-if="!loadingSettings && !loadError">{{ T.settings.saved }} · {{ T.settings.savedMode }}: {{ savedEnabled ? T.settings.enabled : T.settings.disabled }}</MFooter>
         <MFooter v-if="!loadingSettings && !loadError && savedServiceUrl">{{ T.settings.saved }} · {{ T.settings.serviceUrl }}: {{ savedServiceUrl }}</MFooter>
       </MSection>
 
+      <MSection :title="T.settings.setupTitle">
+        <p>{{ T.settings.setupCommand }}</p>
+        <pre class="kanade-setup-command"><code>python -m kanade.companion --foundation-config "sunshine.conf"</code></pre>
+        <p>{{ T.settings.setupEnroll }}</p>
+      </MSection>
       <MSection :title="T.settings.runtimeTitle">
         <MGroup>
-          <MItem :title="T.settings.companion" :text="T.settings.companionHint">
-            <template #trail><MChip tone="tertiary">{{ T.settings.companionUnknown }}</MChip></template>
+          <MItem :title="T.settings.connector" :text="T.settings.connectorHint">
+            <template #trail><MChip tone="tertiary">{{ T.settings.connectorUnknown }}</MChip></template>
           </MItem>
         </MGroup>
         <KanadeOnlinePanel :state="state" :busy="busy" :locale="String(locale)" @action="onAction" />
@@ -198,6 +204,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.kanade-setup-command { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px 16px; border-inline-start: 3px solid currentColor; }
 .kanade-settings__intro {
   max-width: 68ch;
   margin: 0 0 18px;

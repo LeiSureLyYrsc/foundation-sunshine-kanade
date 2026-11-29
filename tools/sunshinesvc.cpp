@@ -463,7 +463,7 @@ AcquireGuiAgent(DWORD console_session_id, GuiAgentProcess &agent, bool &attached
 #if defined(SUNSHINE_ENABLE_GUI_AGENT) && SUNSHINE_ENABLE_GUI_AGENT
   command += L" --hidden";
 #elif defined(SUNSHINE_ENABLE_TRAY) && SUNSHINE_ENABLE_TRAY
-  command += L" --webui-port=" + std::to_wstring(ConfiguredWebUiPort());
+  command += L" --service --webui-port=" + std::to_wstring(ConfiguredWebUiPort());
 #else
   // No tray agent is configured.
 #endif
