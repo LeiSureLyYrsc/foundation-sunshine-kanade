@@ -5,7 +5,10 @@
  * The Windows file DACL follows Microsoft Learn's DACL model: an explicit,
  * protected DACL names SYSTEM, BUILTIN\\Administrators and the active interactive
  * user rather than inheriting an installation-directory default
- * [ds5-ms-acl-20261107] [ds5-ms-set-entries-acl-20261107]. The Windows file is
+ * [ds5-ms-acl-20261107] [ds5-ms-set-entries-acl-20261107]. For a non-SYSTEM
+ * local-token publisher only, the user ACE also grants DELETE so the publisher
+ * can atomically rename its own file; SYSTEM-published GUI access and other
+ * restricted files remain read-only. The Windows file is
  * created with that descriptor and replaced atomically using the documented
  * file APIs [ds5-ms-createfilew-20261107] [ds5-ms-movefileexw-20261107]. POSIX
  * files use owner-only mode bits [ds5-posix-chmod-20261107]. The value is
@@ -171,7 +174,7 @@ namespace confighttp::local_auth_token {
     }
 
     bool
-    make_security_material(security_material_t &material, const user_identity_t &identity, const char *file_kind) {
+    make_security_material(security_material_t &material, const user_identity_t &identity, const char *file_kind, bool local_token) {
       if (!make_well_known_sid(WinLocalSystemSid, material.system_sid_storage, material.system_sid, file_kind) ||
           !make_well_known_sid(WinBuiltinAdministratorsSid,
             material.administrators_sid_storage,
@@ -196,7 +199,14 @@ namespace confighttp::local_auth_token {
       add_entry(material.system_sid, GENERIC_ALL);
       add_entry(material.administrators_sid, GENERIC_READ);
       if (material.user_sid && !EqualSid(material.user_sid, material.administrators_sid)) {
-        add_entry(material.user_sid, GENERIC_READ);
+        // A non-SYSTEM publisher must be able to atomically rename its own
+        // local token, and later replace that file. DELETE on the file is the
+        // narrow permission needed for both operations; it does not allow
+        // writing token contents or modifying the DACL. Do not grant this to
+        // an interactive user when a SYSTEM service publishes the token, or
+        // to other restricted files written through this helper.
+        const DWORD user_permissions = GENERIC_READ | (local_token && !identity.system ? DELETE : 0);
+        add_entry(material.user_sid, user_permissions);
       }
 
       const auto acl_error = SetEntriesInAclW(static_cast<ULONG>(entries.size()), entries.data(), nullptr, &material.acl);
@@ -254,7 +264,7 @@ namespace confighttp::local_auth_token {
     write_token_file(const std::filesystem::path &path, std::string_view token, const user_identity_t &identity, bool local_token = false) {
       const auto file_kind = local_token ? "local Web UI token" : "restricted Web UI file";
       security_material_t material;
-      if (!make_security_material(material, identity, file_kind)) {
+      if (!make_security_material(material, identity, file_kind, local_token)) {
         return false;
       }
       if (token.size() > (std::numeric_limits<DWORD>::max)()) {

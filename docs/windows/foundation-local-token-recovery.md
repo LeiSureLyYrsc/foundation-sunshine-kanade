@@ -4,6 +4,16 @@ When the Core cannot publish its protected local token, the previous value is
 not accepted. Keep browser account login and HTTPS as the independent route
 for local management. An anonymous `401` is expected; do not bypass it.
 
+For a portable host that stays at “Connecting”, check whether the expected
+`sunshine.exe` is listening on the configured management port. A live listener
+does not prove that the local GUI authenticated. In the matching Core log,
+`MoveFileExW` **and** `DeleteFileW(temp)` returning `5` on a clean first start,
+with no published token, points to the temporary file's rename/delete rights.
+This differs from an old administrator-owned destination blocking replacement.
+Do not delete token files or change the config directory's ACL to distinguish
+the cases. Verify the corrected Core in a fresh portable tree as a normal user
+before migrating existing state.
+
 Record `stage` and `win32_error` from Core in an isolated candidate run. For
 `MoveFileExW`, code `32` is a sharing violation and code `5` is access denied.
 The latter can have several causes. The additional warning about possible

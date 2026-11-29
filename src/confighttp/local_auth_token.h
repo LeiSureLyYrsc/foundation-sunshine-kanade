@@ -17,8 +17,9 @@ namespace confighttp::local_auth_token {
   initialize();
 
   /**
-   * Atomically replace a file using the same restricted permissions as the
-   * local authentication token. The caller must pass only non-secret output
+   * Atomically replace a file using a restricted reader ACL. On Windows the
+   * portable publisher's token-only DELETE grant does not apply here.
+   * The caller must pass only non-secret output
    * or one-way verifiers; raw browser tokens must never be persisted.
    */
   bool
