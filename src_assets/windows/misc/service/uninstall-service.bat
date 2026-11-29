@@ -38,15 +38,8 @@ rem Stop and delete the legacy SunshineSvc service (non-blocking)
 "%SystemRoot%\System32\sc.exe" stop sunshinesvc >nul 2>&1
 "%SystemRoot%\System32\sc.exe" delete sunshinesvc >nul 2>&1
 
-rem Force-kill the service binary FIRST so SCM can transition the service to
-rem STOPPED quickly. We deliberately avoid `net stop`, which blocks for up to
-rem 30 seconds waiting on the service's stop handler — that is the typical
-rem cause of "Inno uninstaller appears frozen".
-"%SystemRoot%\System32\taskkill.exe" /f /im sunshinesvc.exe >nul 2>&1
-
-rem Issue a stop control as a courtesy (idempotent, returns quickly), then
-rem delete. If still in stop-pending, SCM marks the service for deletion and
-rem removes it once stopped — which is immediate after the taskkill above.
+rem The installer already stopped its supervisor and waited for its images.
+rem A manual service removal can also ask SCM to stop; never kill by image name.
 "%SystemRoot%\System32\sc.exe" stop SunshineService >nul 2>&1
 "%SystemRoot%\System32\sc.exe" delete SunshineService >nul 2>&1
 exit /b 0

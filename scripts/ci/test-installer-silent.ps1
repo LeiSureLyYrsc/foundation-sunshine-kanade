@@ -421,8 +421,22 @@ try {
             $hashes[$file] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
         }
         $uninstaller = Join-Path $app 'unins000.exe'
-        Invoke-BoundedProcess -File $uninstaller -Arguments "/$mode /NORESTART /LOG=`"$uninstallLog`"" -Phase "$mode-uninstall"
-        Wait-UninstallSecondPhase -AppDir $app -Phase "$mode-uninstall"
+        # An identically named image outside this installation must survive. Run
+        # this only on the clean disposable machine guarded by Assert-CleanMachine.
+        $foreignTray = Join-Path $testRoot 'sunshine-tray.exe'
+        Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\ping.exe') -Destination $foreignTray -Force
+        $foreign = Start-Process -FilePath $foreignTray -ArgumentList '-t','127.0.0.1' -PassThru -WindowStyle Hidden
+        try {
+            Invoke-BoundedProcess -File $uninstaller -Arguments "/$mode /NORESTART /LOG=`"$uninstallLog`"" -Phase "$mode-uninstall"
+            Wait-UninstallSecondPhase -AppDir $app -Phase "$mode-uninstall"
+            if ($foreign.HasExited) { throw "$mode uninstall ended another installation's tray." }
+        } finally {
+            if (-not $foreign.HasExited) { $foreign.Kill(); $foreign.WaitForExit() }
+            $foreign.Dispose()
+        }
+        if (-not (Select-String -LiteralPath $uninstallLog -SimpleMatch 'Uninstall quiescence complete:' -Quiet)) {
+            throw "$mode uninstall did not confirm quiescence."
+        }
         # Self-deletion may finish just after the second phase ends. Bound that wait too.
         $deadline = [DateTime]::UtcNow.AddSeconds(15)
         do {

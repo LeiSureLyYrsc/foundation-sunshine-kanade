@@ -248,6 +248,7 @@ Type: dirifempty; Name: "{app}\tools\library"
 ; Embedded only for PrepareToInstall; it is not part of the installed layout.
 Source: "{#MySourceDir}\scripts\cleanup-legacy-ds5.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#MySourceDir}\scripts\update-quiesce.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#MySourceDir}\scripts\update-quiesce.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion; Components: application
 ; Main application
 Source: "{#MySourceDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion; Components: application
 Source: "{#MySourceDir}\zlib1.dll"; DestDir: "{app}"; Flags: ignoreversion; Components: application
@@ -408,13 +409,10 @@ Filename: "{cm:DocumentationURL}"; Description: "{cm:FinishOpenDocs}"; Flags: po
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--shortcut"; Description: "{cm:FinishLaunchGUI}"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
 [UninstallRun]
-; Remove the per-user GUI startup entry before terminating the agent.
-; Stop running processes first. We force-kill the service binary
-; (sunshinesvc.exe) here as well, otherwise `sc stop` later may block waiting
-; on its stop handler — which is the typical "uninstaller appears frozen" symptom.
-Filename: "{sys}\taskkill.exe"; Parameters: "/f /im sunshine.exe"; Flags: runhidden; RunOnceId: "KillSunshine"
-Filename: "{sys}\taskkill.exe"; Parameters: "/f /im sunshinesvc.exe"; Flags: runhidden; RunOnceId: "KillSunshineSvc"
-; Stop the GUI first so it cannot recreate the verbs while they are removed.
+; Stop this installation's service and exact-path children first. The migration
+; helper resolves ExecutablePath under {app}, handles all sessions, and waits
+; for a quiet period; it does not use a process-name kill.
+; Remove the per-user shell verbs after the processes they point to are quiet.
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\remove-shell-menus.ps1"" -InstallRoot ""{app}"""; Flags: runhidden waituntilterminated logoutput; RunOnceId: "RemoveOwnedShellMenus"; Check: FileExists(ExpandConstant('{app}\scripts\remove-shell-menus.ps1'))
 Filename: "{app}\tools\mat-capture\sunshine-plugin-mat-capture.exe"; Parameters: "--wait-for-stop"; Flags: runhidden waituntilterminated; RunOnceId: "WaitMatCapture"; Check: FileExists(ExpandConstant('{app}\tools\mat-capture\sunshine-plugin-mat-capture.exe'))
 ; Remove system components
@@ -2112,6 +2110,12 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
+    ResultCode := -1;
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      ExpandConstant('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{app}\scripts\update-quiesce.ps1" -Root "{app}" -Uninstall'),
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
+      RaiseException('Cannot stop the processes of this installation (code ' + IntToStr(ResultCode) + ').');
+    Log('Uninstall quiescence complete: service, host and tray images are quiet.');
     // The driver may be shared with other applications; silence must keep it.
     if InstallerMessageBox(CustomMessage('MsgUninstallGamepad'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
     begin

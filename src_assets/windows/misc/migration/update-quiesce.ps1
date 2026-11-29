@@ -24,7 +24,8 @@ param(
   [switch] $VerifyOnly,
   # Move the programs that something could start again (the host, the service, the tray) out of the
   # way once they have been ended, so that nothing can start them while the files are copied.
-  [switch] $Park
+  [switch] $Park,
+  [switch] $Uninstall
 )
 
 # Windows PowerShell 5.1 consults PATHEXT even for a full .exe path in a pipeline.
@@ -35,6 +36,22 @@ if (($env:PATHEXT -split ';') -notcontains '.EXE') {
 
 $ErrorActionPreference = 'Continue'
 $rootFull = [IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
+if ($Uninstall) {
+  $ErrorActionPreference = 'Stop'
+  if ($Park -or $VerifyOnly) { throw 'Uninstall cannot park files or skip stopping the supervisor.' }
+  # Inno may pass an 8.3 root while the process image is reported in long form.
+  Add-Type -Namespace Foundation -Name ImagePath -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode, SetLastError=true)]
+public static extern uint GetLongPathName(string path, System.Text.StringBuilder result, uint capacity);
+'@
+  function Get-LongImagePath([string]$Path) {
+    $buffer = New-Object Text.StringBuilder 32768
+    $n = [Foundation.ImagePath]::GetLongPathName([IO.Path]::GetFullPath($Path), $buffer, $buffer.Capacity)
+    if ($n -eq 0 -or $n -ge $buffer.Capacity) { throw "Cannot resolve image path: $Path" }
+    $buffer.ToString()
+  }
+  $rootFull = (Get-LongImagePath $Root).TrimEnd('\') + '\'
+}
 $lines = New-Object System.Collections.Generic.List[string]
 
 function Add-Line([string] $Text) { $lines.Add($Text) }
@@ -63,6 +80,23 @@ function Get-OwnAncestors {
 }
 
 function Get-FolderProcesses {
+  if ($Uninstall) {
+    foreach ($name in 'sunshinesvc','sunshine','sunshine-tray') {
+      $expected = if ($name -eq 'sunshine') { $rootFull + 'sunshine.exe' } else { $rootFull + "tools\$name.exe" }
+      foreach ($candidate in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+        try {
+          # Pin the process object before inspecting its path. Kill and wait on
+          # that same handle, not a PID that could have been recycled.
+          $null = $candidate.Handle
+          if ($candidate.HasExited) { $candidate.Dispose(); continue }
+          if (!$candidate.Path) { throw "Cannot verify the image of PID $($candidate.Id)." }
+          if ((Get-LongImagePath $candidate.Path) -ieq $expected) { $candidate; continue }
+        } catch { if (!$candidate.HasExited) { throw } }
+        $candidate.Dispose()
+      }
+    }
+    return
+  }
   $own = Get-OwnAncestors
   $staging = $rootFull + 'updates\'
   $guiImage = $rootFull + 'assets\gui\sunshine-gui.exe'
@@ -80,9 +114,15 @@ function Get-FolderProcesses {
 }
 
 function Get-FolderService {
-  Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object {
+  $queryErrors = if ($Uninstall) { 'Stop' } else { 'SilentlyContinue' }
+  Get-CimInstance Win32_Service -ErrorAction $queryErrors | Where-Object {
     $path = $_.PathName
-    if ($path -match '^\s*"([^"]+)"') { $path = $Matches[1] } elseif ($path) { $path = ($path -split '\s+', 2)[0] }
+    if ($path -match '^\s*"([^"]+)"') { $path = $Matches[1] } elseif ($path -match '^\s*(.+?\.exe)(?:\s|$)') { $path = $Matches[1] }
+    if ($Uninstall) {
+      if ($_.Name -ne 'SunshineService' -and $_.Name -ne 'sunshinesvc') { return $false }
+      if ((Get-LongImagePath $path) -ine ($rootFull + 'tools\sunshinesvc.exe')) { throw "Service $($_.Name) belongs to a different installation; refusing uninstall." }
+      return $true
+    }
     Test-InRoot $path
   }
 }
@@ -144,7 +184,8 @@ if (-not (Test-Path -LiteralPath $rootFull.TrimEnd('\') -PathType Container)) {
 if (-not $VerifyOnly) {
   # 1. The service first: it supervises the tray and the host, so ending them under it only makes it
   #    start them again.
-  $service = Get-FolderService | Select-Object -First 1
+  $services = if ($Uninstall) { @(Get-FolderService) } else { Get-FolderService | Select-Object -First 1 }
+  foreach ($service in $services) {
   if ($service -and $service.State -ne 'Stopped') {
     Add-Line "service: stopping $($service.Name)"
     & (Join-Path $env:SystemRoot 'System32\sc.exe') stop $service.Name 2>&1 | Out-Null
@@ -158,6 +199,7 @@ if (-not $VerifyOnly) {
       Save-Report
       exit 30
     }
+  }
   }
 
   # 2. What is left of the folder: end it by identity until nothing comes back for a quiet period,
@@ -174,8 +216,15 @@ if (-not $VerifyOnly) {
     }
     $quietSince = $null
     # supervisors before what they supervise
-    $order = @{ 'sunshinesvc.exe' = 0; 'sunshine.exe' = 1 }
+    $order = @{ 'sunshinesvc.exe' = 0; 'sunshine.exe' = 1; 'sunshinesvc' = 0; 'sunshine' = 1 }
     foreach ($process in ($running | Sort-Object { if ($order.ContainsKey($_.Name.ToLowerInvariant())) { $order[$_.Name.ToLowerInvariant()] } else { 2 } })) {
+      if ($Uninstall) {
+        try {
+          try { if (!$process.HasExited) { $process.Kill() } } catch [System.InvalidOperationException] { if (!$process.HasExited) { throw } }
+          if (!$process.WaitForExit(5000)) { throw 'Owned image did not exit.' }
+        } finally { $process.Dispose() }
+        continue
+      }
       Add-Line "ending: $($process.Name) (PID $($process.ProcessId))"
       # The Control Panel's updater stops the service before it starts the installer and, once it is
       # ended here, nobody starts the service again after a refusal: say so, so the installer does.
@@ -217,6 +266,7 @@ if ($remaining.Count -gt 0) {
 }
 
 # 3. Nothing of the folder runs any more. A file still held belongs to another program (a virus scan
+if ($Uninstall) { exit 0 } # Do not inspect, park or delete user files.
 #    in the middle of a file, an editor, a viewer). Wait a little for it, then say which one.
 $deadline = (Get-Date).AddSeconds($LockTimeoutSeconds)
 do {

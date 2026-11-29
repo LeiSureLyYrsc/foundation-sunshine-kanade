@@ -176,6 +176,17 @@ class TheFolderIsMadeSafeBeforeAnythingIsCopied(unittest.TestCase):
 
 
 class TheBehaviourIsExercisedOnARealRunner(unittest.TestCase):
+    def test_uninstall_requires_exact_image_quiescence_before_file_removal(self):
+        hook = procedure('CurUninstallStepChanged')
+        self.assertIn('update-quiesce.ps1" -Root "{app}" -Uninstall', hook)
+        self.assertLess(hook.index('ewWaitUntilTerminated'), hook.index('RaiseException('))
+        self.assertIn('DestDir: "{app}\\scripts"', next(line for line in ISS.splitlines() if 'update-quiesce.ps1' in line and 'Components: application' in line))
+        self.assertNotIn('taskkill', ISS.split('[UninstallRun]', 1)[1].split('[UninstallDelete]', 1)[0].lower())
+        self.assertIn("'sunshinesvc','sunshine','sunshine-tray'", QUIESCE)
+        self.assertIn('(Get-LongImagePath $candidate.Path) -ieq $expected', QUIESCE)
+        self.assertLess(QUIESCE.index('stop $service.Name'), QUIESCE.index('$process.Kill()'))
+        self.assertIn('$process.WaitForExit(5000)', QUIESCE)
+
     def test_the_smoke_script_runs_every_failure_the_installer_has_to_survive(self):
         for phase in (
             "update-running-program",
