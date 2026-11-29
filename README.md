@@ -1,141 +1,72 @@
-<p align="center"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/show-dark.webp">
-  <img src="assets/readme/show.webp" alt="Foundation Sunshine 展示图：衬线大标题，倾斜的控制面板和手机以及 HDR、帧率、主机延迟、DualSense 触觉增益、手机管理小组件，全部带白色贴纸描边。">
-</picture></p>
+# Foundation Sunshine：把 Windows 电脑串流到另一台设备
 
-<div align="center">
+想在沙发上用平板玩电脑里的游戏？**把 Sunshine 装在运行游戏的电脑上，把 Moonlight 装在手里的设备上。** Sunshine 把画面和声音传过去，Moonlight 把你的鼠标、键盘或手柄操作传回来。
 
-<p align="center"><a href="https://github.com/AlkaidLab/foundation-sunshine/releases/latest"><picture><source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="assets/readme/p1-dark.webp"><source media="(max-width: 600px)" srcset="assets/readme/p1.webp"><source media="(prefers-color-scheme: dark)" srcset="assets/readme/d1-dark.webp"><img src="assets/readme/d1.webp" alt="下载被控端" height="56"></picture></a>&nbsp;&nbsp;<a href="#控制端moonlight"><picture><source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="assets/readme/p2-dark.webp"><source media="(max-width: 600px)" srcset="assets/readme/p2.webp"><source media="(prefers-color-scheme: dark)" srcset="assets/readme/d2-dark.webp"><img src="assets/readme/d2.webp" alt="下载控制端" height="56"></picture></a>&nbsp;&nbsp;<a href="#快速开始"><picture><source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="assets/readme/p3-dark.webp"><source media="(max-width: 600px)" srcset="assets/readme/p3.webp"><source media="(prefers-color-scheme: dark)" srcset="assets/readme/d3-dark.webp"><img src="assets/readme/d3.webp" alt="安装与首次连接" height="56"></picture></a></p>
+这是 [Foundation Sunshine](https://github.com/AlkaidLab/foundation-sunshine) 的开发分支，沿用 [Sunshine](https://github.com/LizardByte/Sunshine) 的串流和 PIN 配对。这个分支主要改了两件事：**主机不用开着桌面管理软件也能串流**；想用 Kanade 时，可以在网页里设置自己的在线服务。只在家里连，不需要部署服务器，也不需要 Kanade 账号。
 
-[![Build](https://img.shields.io/github/actions/workflow/status/AlkaidLab/foundation-sunshine/main.yml?branch=master&label=Build)](https://github.com/AlkaidLab/foundation-sunshine/actions/workflows/main.yml) [![Latest release](https://img.shields.io/github/v/release/AlkaidLab/foundation-sunshine?include_prereleases&sort=date&label=Latest)](https://github.com/AlkaidLab/foundation-sunshine/releases) [![Downloads](https://img.shields.io/github/downloads/AlkaidLab/foundation-sunshine/total?label=Downloads)](https://github.com/AlkaidLab/foundation-sunshine/releases) [![GitHub Stars](https://img.shields.io/github/stars/AlkaidLab/foundation-sunshine?style=flat&label=Stars)](https://github.com/AlkaidLab/foundation-sunshine) [![License](https://img.shields.io/badge/License-GPL--3.0-blue)](https://github.com/AlkaidLab/foundation-sunshine/blob/master/LICENSE)
+[下载安装](#下载) · [第一次连接](#快速开始) · [在线模式](#在线模式) · [排查问题](#帮助与参与)
 
-简体中文 · [English](docs/readme/README.en.md) · [Deutsch](docs/readme/README.de.md) · [Français](docs/readme/README.fr.md) · [日本語](docs/readme/README.ja.md)
-
-[官网](https://www.alkaidlab.com/) · [国内官网](https://www.alkaidlab.cn/) · [QQ 交流群](https://qm.qq.com/q/vIVhpjDMic) · [问题反馈](https://github.com/AlkaidLab/foundation-sunshine/issues)
-
-</div>
-
-Foundation Sunshine 是基于 [Sunshine](https://github.com/LizardByte/Sunshine) 的免费开源远程控制软件，主要面向 Windows 特别优化，配合 Moonlight VPlus 与 Enhanced 客户端远程使用电脑桌面、应用和游戏。
-
-从动态 HDR、屏幕校准到低延迟捕获与硬件编码，Foundation 让远程画面和操作更贴近本地体验。环绕声与麦克风透传、DualSense 原生反馈、剪贴板和文件共享也能随连接使用；独立桌面 GUI 提供更优质的用户体验，将这些原本繁琐的设置、设备组件和游戏库集中管理。
-
-<div align="center">
-
-<p align="center"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-band-dark.png">
-  <img src="assets/readme/hero.png" width="560" alt="Foundation Sunshine：让游戏串流更优雅。低延迟、HDR、虚拟显示器。">
-</picture></p>
-
-</div>
-
-[项目亮点](#项目亮点) · [功能与设置](docs/zh-CN/features.md) · [FAQ](docs/zh-CN/faq.md) · [开发文档](docs/zh-CN/development.md) · [贡献指南](docs/contributing.md)
-
-## <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/h-shots-dark.webp"><img src="assets/readme/h-shots.webp" height="50" alt=""></picture>&nbsp;应用截图
-
-<table>
-<tr>
-<td width="50%" align="center" valign="top">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/panel-library-dark.webp">
-  <img src="assets/readme/panel-library.webp" width="380" alt="桌面控制面板：游戏库">
-</picture><br>
-<sub>桌面控制面板 · 游戏库</sub>
-</td>
-<td width="50%" align="center" valign="top">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/panel-appearance-dark.webp">
-  <img src="assets/readme/panel-appearance.webp" width="380" alt="桌面控制面板：个性化">
-</picture><br>
-<sub>桌面控制面板 · 个性化</sub>
-</td>
-</tr>
-<tr>
-<td width="50%" align="center" valign="top">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/web-encoders-dark.webp">
-  <img src="assets/readme/web-encoders.webp" width="380" alt="网页管理界面：编码与码率">
-</picture><br>
-<sub>网页管理界面 · 设置</sub>
-</td>
-<td width="50%" align="center" valign="top">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/web-home-dark.webp">
-  <img src="assets/readme/web-home.webp" width="380" alt="网页管理界面：概览">
-</picture><br>
-<sub>网页管理界面 · 概览</sub>
-</td>
-</tr>
-<tr>
-<td width="50%" align="center" valign="top">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/panel-guide-dark.webp">
-  <img src="assets/readme/panel-guide.webp" width="380" alt="桌面控制面板：新手引导完成页">
-</picture><br>
-<sub>桌面控制面板 · 新手引导</sub>
-</td>
-<td width="50%" align="center" valign="top">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/web-clients-dark.webp">
-  <img src="assets/readme/web-clients.webp" width="380" alt="网页管理界面：客户端与配对">
-</picture><br>
-<sub>网页管理界面 · 客户端与配对</sub>
-</td>
-</tr>
-</table>
-
-<p align="center"><a href="docs/readme/SCREENSHOTS.md">更多截图 →</a></p>
-
-## <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/h-highlights-dark.webp"><img src="assets/readme/h-highlights.webp" height="50" alt=""></picture>&nbsp;项目亮点
-
-<p align="center"><a href="docs/zh-CN/features.md#hdr-与色彩"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/strip-1-dark.webp"><img src="assets/readme/strip-1.webp" width="380" alt="画面与显示：动态 HDR 与虚拟显示器"></picture></a>&nbsp;
-<a href="docs/zh-CN/features.md#捕获-编码与性能"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/strip-2-dark.webp"><img src="assets/readme/strip-2.webp" width="380" alt="捕获与编码：低延迟捕获与硬件编码"></picture></a><br>
-<a href="docs/zh-CN/features.md#音频与麦克风透传"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/strip-3-dark.webp"><img src="assets/readme/strip-3.webp" width="380" alt="音频与麦克风：环绕声与麦克风透传"></picture></a>&nbsp;
-<a href="docs/zh-CN/features.md#桌面控制面板"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/strip-4-dark.webp"><img src="assets/readme/strip-4.webp" width="380" alt="桌面控制面板：游戏库、显示器与组件集中管理"></picture></a><br>
-<a href="docs/zh-CN/features.md#dualsense-与虚拟手柄"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/strip-5-dark.webp"><img src="assets/readme/strip-5.webp" width="380" alt="输入与手柄：触控板、手写笔与原生 DualSense"></picture></a>&nbsp;
-<a href="docs/zh-CN/features.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/strip-6-dark.webp"><img src="assets/readme/strip-6.webp" width="380" alt="桌面协作：剪贴板、文件共享与会话控制"></picture></a></p>
-
-- **画面与显示：** 场景自适应 HDR、HDR10+ / HDR Vivid 与 Dolby Vision 扩展，按屏幕亮度校准；[ZakoDisplay](https://github.com/qiin2333/zako-vdd) 无需物理显示器即可提供 HDR 虚拟屏与多种屏幕组合。
-- **捕获与编码：** 支持 NVIDIA NVENC、AMD AMF、Intel Quick Sync 等编码器，并针对捕获和编码链路优化延迟与流畅度；Zako Direct 直接取得虚拟屏画面，减少捕获环节的拷贝。
-- **音频与麦克风透传：** 最高 7.1.4 环绕声、PCM / AC3 / E-AC3，支持麦克风回传、静音保活与音频丢包恢复。
-- **独立桌面控制面板：** 集中管理游戏库、显示器、设备组件、运行状态和更新，提供日志诊断与可选 AI 辅助。
-- **输入与原生手柄：** 精确式触控板、手写笔和客户端光标；内置原生 DualSense 支持，自适应扳机、触觉等反馈随连接使用。
-- **桌面协作与连接管理：** 双向剪贴板、文件夹共享、USB 转发、连接中调画质、自适应码率，以及远端命令和会话控制。
-
-具体支持条件和启用步骤见[功能与设置](docs/zh-CN/features.md)，开发者们还藏了很多小巧思等着你们来发现~
-
-## <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/h-download-dark.webp"><img src="assets/readme/h-download.webp" height="50" alt=""></picture>&nbsp;下载
-
-也可以前往[官网](https://www.alkaidlab.com/)或[国内官网](https://www.alkaidlab.cn/)，按设备查找下载。
-
-需要在两台设备上分别安装：**被控端（Sunshine）装在要被控制的电脑，控制端（Moonlight）装在你用来操作它的设备。**
+## 下载
 
 ### 被控端（Sunshine）
 
-**装在要被控制的 Windows 电脑上。**
+准备一台 Windows 10 22H2 或更新系统的电脑，显卡需支持硬件视频编码。要试用**本分支**，请到[本分支的 Windows 构建记录](https://github.com/LeiSureLyYrsc/foundation-sunshine-kanade/actions/workflows/main.yml?query=branch%3Afeat%2Fstandalone-core-web)，选择已成功完成的构建，在页面底部的 **Artifacts** 下载 Windows 产物。下载可能需要登录 GitHub。
 
-<p align="center"><a href="https://github.com/AlkaidLab/foundation-sunshine/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/dl-host-dark.webp"><img src="assets/readme/dl-host.webp" height="56" alt="下载被控端：Windows 安装包（Sunshine）"></picture></a></p>
-
-如果 Foundation Sunshine 对你有帮助，欢迎 [⭐ 点个 Star](https://github.com/AlkaidLab/foundation-sunshine) 支持项目。
-
-前往 [最新正式发行版](https://github.com/AlkaidLab/foundation-sunshine/releases/latest)，展开 **Assets**，下载文件名以 `WindowsInstaller.exe` 结尾的安装包。
-
-- **首次使用：** 选择安装包，按向导完成安装。
-- **需要便携部署（不推荐）：** 选择 `Portable-x64.zip`；文件名前面可能带有版本号，请确认你确实需要如多开等特殊需求时使用。
-- **想体验新功能：** 查看 [预发布版本](https://github.com/AlkaidLab/foundation-sunshine/releases)，先阅读对应版本的已知问题。
-
-开始前准备好 Windows 10 22H2 或更新版本，以及支持硬件视频编码的 AMD、Intel 或 NVIDIA 显卡。可用的画质、分辨率与帧率取决于显卡、驱动、网络和客户端。
+例如，[提交 `415145a` 的成功构建](https://github.com/LeiSureLyYrsc/foundation-sunshine-kanade/actions/runs/46308872989) 提供了 `sunshine-windows-r16`。解压后，首次使用选文件名以 `WindowsInstaller.exe` 结尾的安装包；用同一构建的 `SHA256SUMS.txt` 核对文件。**这是已有提交的测试包，不等于分支最新代码，也不等于正式发行版。** 如果要测试某项新改动，请先核对构建页面上的提交号。不要从不同构建拼装 EXE 和 DLL。
 
 ### 控制端（Moonlight）
 
-**装在你用来操作电脑的手机、平板或另一台电脑上。**
+在手机、平板或另一台电脑上安装 [Moonlight](https://moonlight-stream.org/)。普通客户端就可以先测局域网；要测试 **Kanade 在线连接**，请看[配套的 Moonlight PC 测试分支](https://github.com/LeiSureLyYrsc/moonlight-vpluspc-kanade/tree/rem-2-validation)，不要把普通客户端的下载包当成 Kanade 测试版。
 
-**推荐优先使用下列客户端。** Foundation 的 HDR、显示器管理、音频与输入增强需要控制端配合；其他客户端可能缺少相关功能，或因兼容性问题出现显示异常、连接错误。
+## 快速开始
 
-这些客户端由基地成员用心打造，提供最优质的 Foundation Sunshine 体验，欢迎通过 **⭐ Star** 支持你使用的项目。
+1. **在主机上安装 Sunshine。** 运行 Windows 安装包，按向导完成安装。后台负责串流的是 **Core**。右键任务栏里的 Sunshine 图标，打开网页面板；也可以在主机浏览器里输入 `https://localhost:47990`。首次从本机按提示创建 **Core 管理账号**。
+2. **先让两台设备连同一个路由器。** 主机有条件就插网线。打开另一台设备上的 Moonlight，允许它访问本地网络。
 
-<p align="center"><a href="https://github.com/qiin2333/moonlight-qt/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/dl-win-dark.webp"><img src="assets/readme/dl-win.webp" height="56" alt="Windows / Linux：Moonlight V+ for PC"></picture></a>&nbsp;&nbsp;<a href="https://github.com/skyhua0224/moonlight-macos-enhanced/releases"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/dl-mac-dark.webp"><img src="assets/readme/dl-mac.webp" height="56" alt="macOS：Moonlight macOS Enhanced"></picture></a><br><a href="https://github.com/qiin2333/moonlight-vplus/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/dl-android-dark.webp"><img src="assets/readme/dl-android.webp" height="56" alt="Android / Android TV：Moonlight V+"></picture></a>&nbsp;&nbsp;<a href="https://appgallery.huawei.com/app/detail?id=com.alkaidlab.sdream"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/dl-harmony-dark.webp"><img src="assets/readme/dl-harmony.webp" height="56" alt="鸿蒙：Moonlight V+"></picture></a></p>
+### 3 添加电脑并配对
 
-macOS 也可使用 [Moonlight V+ for PC](https://github.com/qiin2333/moonlight-qt/releases)。
+3. **在 Moonlight 里选主机。** 看不到主机时，在主机上运行 `ipconfig`，找到正在使用的网卡的 IPv4 地址，再在 Moonlight 里手动添加，例如 `192.168.1.100`。这里填主机的局域网 IP，**不是** `localhost`，也不是网页管理端口 `47990`。
+4. **把 PIN 填到主机上。** 点击 Moonlight 里的主机，记下它显示的 PIN；回到 Sunshine 网页面板，在「连接设备」里输入这次的 PIN。它不是 Core 管理密码，也不是 Kanade 登录码。
+5. **打开 Desktop 试一遍。** 在 Moonlight 里选桌面，移动鼠标、打开一个窗口，再播放一段声音。确认画面、输入、声音都正常后，再试游戏、HDR 或虚拟显示器。首次建议用 1080p、60 FPS、立体声，先不要把所有增强功能都打开。
+
+## 网页、桌面面板和托盘怎么选？
+
+| 你想做什么 | 用哪个入口 |
+| --- | --- |
+| 管理主机、配对、添加应用、看日志 | **Core 自带的网页面板**就够了。关掉网页不会停止串流。 |
+| 想用独立窗口，或管理另一台主机 | 可选的 [FoundationGUI 桌面面板](https://github.com/LeiSureLyYrsc/foundation-panel-kanade/tree/feat/standalone-panel-endpoint) 可以手动指定目标 Core 的 HTTPS 地址和管理端口。请核对主机及证书；关掉面板不是关掉 Core。 |
+| 隐藏任务栏图标 | 选**退出托盘**。它只关托盘程序，Core 仍在后台。 |
+| 确实要让主机停止提供串流 | 服务安装模式下选**停止 Sunshine 服务**并确认。正在使用的串流会中断；以后要重新启动服务才能再连。便携模式不提供这个服务停止操作。 |
+
+`47990` 是默认的**网页管理端口**。改过端口就用实际值；不要为了从外网管理而把它转发到公网，也不要关闭证书校验。
+
+## 在线模式
+
+**Kanade 服务端和 Sunshine 主机是两个角色。** Kanade 是独立部署的 HTTPS 服务，负责账号和连接授权；主机不需要再装一份服务端。主机上运行的是**主机连接程序**，它负责注册这台电脑、接收连接申请并让你决定是否批准。
+
+1. 在 Core 网页侧栏打开「在线模式」，填入你自己的 Kanade 服务地址，例如 `https://kanade.example:8443`（替换成真实地址，不加 `/account` 或末尾斜杠）。启用并保存。
+2. 要管理账号，点页面上的 **Kanade 账号**入口。它会在已保存的服务地址打开 `/account`。这是服务端的账号，不是本机 Core 管理账号；**网页登录不会启动连接程序，也不会自动注册主机**。
+3. 在 Sunshine 主机上，按 [Kanade 主机连接程序说明](https://github.com/LeiSureLyYrsc/Kanade/blob/feat/kanade-account-roles/docs/companion.md) 准备 Python 环境，再运行 `python -m kanade.companion --foundation-config "D:\实际路径\sunshine.conf"`。把路径换成这台 Core 正在使用的配置文件，按提示完成注册，并保持程序运行以处理申请。
+4. **批准连接不等于完成配对。** 首次连接仍要走 Sunshine 原生 PIN。服务在线、主机已注册、申请已批准，也都不等于已经有画面：用另一台设备实际打开桌面，检查声音、输入和断线重连才算跑通。Core 显示「未报告」时，不要把它当成已连接。
+
+在线连接目前按[隔离测试步骤](docs/windows/foundation-online-validation.md)和[双机验收清单](docs/windows/kanade-acceptance.zh-CN.md)验证。构建成功只说明该版本通过了相应自动检查，不代表不同网络、不同显卡上的公网串流都已验证。遇到在线问题，先重新测试原生局域网连接，可以把主机编码、PIN 配对问题与在线服务问题分开。
+
+## 项目亮点
+
+Foundation 支持硬件编码、HDR、虚拟显示器、环绕声、麦克风回传和手柄反馈。具体效果取决于两端硬件、驱动和客户端。想单独开启某项功能，见[功能与设置](docs/zh-CN/features.md)；想先看看界面，见[应用截图](docs/readme/SCREENSHOTS.md)。
+
+## 帮助与参与
+
+- 连不上、黑屏、没声音：[常见问题](docs/zh-CN/faq.md) · [中文文档目录](docs/zh-CN/README.md) · [升级说明](docs/zh-CN/upgrading.md)。
+- 自己编译或提改动：[开发文档](docs/zh-CN/development.md) · [贡献指南](docs/contributing.md) · [本分支问题反馈](https://github.com/LeiSureLyYrsc/foundation-sunshine-kanade/issues)。
+- Foundation 上游：[官网](https://www.alkaidlab.com/) · [国内官网](https://www.alkaidlab.cn/) · [社区讨论](https://github.com/AlkaidLab/foundation-sunshine/discussions) · [QQ 交流群](https://qm.qq.com/q/vIVhpjDMic)。其他语言的上游介绍：[English](docs/readme/README.en.md) · [Deutsch](docs/readme/README.de.md) · [Français](docs/readme/README.fr.md) · [日本語](docs/readme/README.ja.md)。
+
+感谢 Foundation 基地团队、[LizardByte/Sunshine](https://github.com/LizardByte/Sunshine)、[Moonlight](https://moonlight-stream.org/) 和 [ZakoDisplay](https://github.com/qiin2333/zako-vdd)，以及开发、测试和翻译贡献者。本项目遵循 [GPL-3.0 许可证](LICENSE)，另见[第三方声明](NOTICE)。
+
+<details>
+<summary>Foundation 生态：其他客户端和合作工具（不代表支持本分支的在线模式）</summary>
+
+- [Moonlight V+ for PC](https://github.com/qiin2333/moonlight-qt)、[macOS Enhanced](https://github.com/skyhua0224/moonlight-macos-enhanced)、[Android V+](https://github.com/qiin2333/moonlight-vplus)、[鸿蒙 V+](https://appgallery.huawei.com/app/detail?id=com.alkaidlab.sdream)。
 
 #### 合作客户端
 
@@ -147,121 +78,7 @@ macOS 也可使用 [Moonlight V+ for PC](https://github.com/qiin2333/moonlight-q
 
 - **皎月连：** [网络穿透工具](https://docs.qq.com/aio/DRFVhWERDaFhKd1ZE)
 
-## <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/h-start-dark.webp"><img src="assets/readme/h-start.webp" height="50" alt=""></picture>&nbsp;快速开始
-
-### <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/n1-dark.webp"><img src="assets/readme/n1.webp" height="40" alt="1"></picture>&nbsp;安装被控端（Sunshine）
-
-1. 在要被控制的 Windows 电脑上打开[下载页](https://github.com/AlkaidLab/foundation-sunshine/releases/latest)。
-2. 找到 **Assets**，下载以 `WindowsInstaller.exe` 结尾的文件，双击安装。安装器提供的组件可按需要勾选；准备使用虚拟屏时，保留 **Zako Display Driver** 选项。
-
-   <picture>
-     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/step-installer-dark.webp">
-     <img src="assets/readme/step-installer.webp" width="560" alt="安装器：选择组件">
-   </picture>
-
-3. 使用本分支的独立 Core 包时，从托盘打开 **Web 面板**。桌面 FoundationGUI 是可选客户端；关闭面板不应中断 Core 或正在进行的串流。下列桌面向导截图适用于提供该向导的版本，不是 Core 的安装前置条件。
-
-   <picture>
-     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/step-wizard-language-dark.webp">
-     <img src="assets/readme/step-wizard-language.webp" width="560" alt="新手向导：选择语言">
-   </picture>
-
-   <picture>
-     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/step-wizard-display-dark.webp">
-     <img src="assets/readme/step-wizard-display.webp" width="560" alt="新手向导：显卡与显示器">
-   </picture>
-
-4. 也可以在 Core 所在电脑直接打开 [https://localhost:47990](https://localhost:47990)。这是**默认管理端口**，不是串流端口。连接另一台 Core 时，使用它实际配置的 HTTPS 地址和管理端口，并核实证书和主机身份；不要关闭证书验证或为了远程面板向公网转发管理端口。
-5. 首次从本机按页面提示创建 **Core 管理账号**。侧栏「在线模式」中的 **Kanade 账号**属于另一项服务：在 Kanade 自己的 HTTPS 页面登录。退出该账号、完成网页登录、授权使用一台设备、完成 Sunshine 原生 PIN 配对是不同的操作。只用局域网串流不需要 Kanade 账号。
-
-   <picture>
-     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/step-account-dark.webp">
-     <img src="assets/readme/step-account.webp" width="560" alt="新手向导：设置 WebUI 面板账号">
-   </picture>
-
-### <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/n2-dark.webp"><img src="assets/readme/n2.webp" height="40" alt="2"></picture>&nbsp;安装控制端（Moonlight）
-
-在手机、平板或另一台电脑上，按上面的[控制端（Moonlight）列表](#控制端moonlight)下载并安装客户端。这台设备用来观看画面、输入和操作。
-
-- **Windows：** 在客户端发行页选择 Windows 安装程序；如果选择便携 ZIP（不推荐，请确认你确实需要如多开等特殊需求时使用），选择并解压再打开其中的程序，文件名前面可能带有版本号。
-- **macOS：** 下载所选客户端的 DMG，打开后将应用拖到“应用程序”。V+ 预编译包仅适用于 Apple Silicon；Enhanced 可选通用包（universal），若你理解电脑所使用的架构，也可挑选对应版本。遇到首次打开拦截时，按对应项目的安装说明处理。
-- **Linux：** 下载符合处理器与系统要求的 AppImage，授予可执行权限后运行。
-- **Android：** 下载 APK，在下载完成提示或文件管理器中打开；按系统提示允许这次安装。
-- **iOS / iPadOS、鸿蒙：** 打开对应商店链接并安装。
-
-首次启动客户端时，如果系统询问本地网络权限，请允许访问。两台设备先连接同一局域网，被控电脑建议使用网线。
-
-### <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/n3-dark.webp"><img src="assets/readme/n3.webp" height="40" alt="3"></picture>&nbsp;添加电脑并配对
-
-1. 打开客户端，等待 Windows 电脑出现在列表里，然后点击它。
-2. 如果没有出现，手动添加 IP：在 Windows 电脑按 `Win + R`，输入 `cmd` 并回车，再输入 `ipconfig`。找到当前使用的以太网或 WLAN 适配器下的 **IPv4 地址**，填到客户端的“添加电脑／添加主机”入口。
-3. 客户端显示 PIN 后，回到 Windows 电脑的 Sunshine 管理界面，打开 **PIN 码** 页面。
-4. 输入客户端显示的 PIN，点击 **发送**。看到配对成功提示后回到客户端。
-
-   <picture>
-     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/web-pin-dark.webp">
-     <img src="assets/readme/web-pin.webp" width="560" alt="网页管理界面：PIN 配对">
-   </picture>
-
-这里填的是 Windows 电脑的局域网地址，例如 `192.168.1.100`，不是 `localhost`，也不是浏览器管理页面的网址。示例 IP 需要替换成你电脑的实际地址。
-
-### <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/n4-dark.webp"><img src="assets/readme/n4.webp" height="40" alt="4"></picture>&nbsp;设置第一次连接的画质
-
-先在 **控制端（Moonlight）** 打开设置，找到视频或画质选项，再依次设置：
-
-| 选项 | 第一次怎么选 | 含义 |
-| --- | --- | --- |
-| 分辨率 | 1920×1080（1080p） | 传送画面的大小；越高越清晰，也更费网络与设备性能 |
-| 帧率 | 60 FPS | 每秒画面更新次数；120 FPS 需要屏幕和两端处理能力配合 |
-| 码率 | 20 Mbps；网络不稳先降到 10 Mbps | 传输数据预算，影响压缩画质与网络负载 |
-| 视频编码 | 自动；兼容性问题先选 H.264 | 画面的压缩方式；HEVC / AV1 需要相应解码能力 |
-| HDR | 先关闭 | 默认 SDR，确认正常后再配置 HDR |
-| 音频 | 立体声 / Opus | 先确认声音，再启用多声道或其他格式 |
-
-设置名称因客户端不同略有区别。分辨率、帧率、码率在控制端调整；Sunshine 被控端首次保持自动编码与默认捕获即可。先不要同时开启高分辨率、高帧率和所有画质增强。
-
-### <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/n5-dark.webp"><img src="assets/readme/n5.webp" height="40" alt="5"></picture>&nbsp;连接桌面
-
-1. 在客户端打开已配对的电脑，选择 **Desktop**。
-2. 出现 Windows 桌面后，试着移动鼠标、打开一个窗口，再播放一段音频，确认画面、操作和声音都正常。
-3. 如果列表中没有 Desktop，在 Sunshine 的 **应用** 页面使用 **还原内置应用**，然后刷新客户端的应用列表。这个操作会恢复默认内置项目；如已定制这些项目，请先保留配置。
-
-   <picture>
-     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/step-restore-dark.webp">
-     <img src="assets/readme/step-restore.webp" width="560" alt="桌面控制面板：应用页的更多菜单，含还原内置应用">
-   </picture>
-
-先用默认画质完成这一步，再调整 HDR、分辨率或虚拟显示器。
-
-### <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/n6-dark.webp"><img src="assets/readme/n6.webp" height="40" alt="6"></picture>&nbsp;添加游戏或应用（可选）
-
-**批量扫描：** 在 Windows 上打开 Foundation Sunshine 桌面控制面板，进入 **应用**，点击 **扫描游戏平台库 (Steam/Epic/GOG)**。检查扫描结果，选择 **直接添加** 或 **全部添加**，然后刷新客户端列表。本地目录也可通过扫描窗口添加；浏览器管理页不能调用桌面端的本地扫描功能。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/step-scan-dark.webp">
-  <img src="assets/readme/step-scan.webp" width="560" alt="桌面控制面板：扫描结果">
-</picture>
-
-**手动添加：** 在 **应用 → 添加新应用** 中填写应用名称和 **主程序**，保存后刷新客户端列表。主程序可以填写程序路径；路径包含空格时，使用英文双引号，例如 `"D:\My Games\Game\game.exe"`。
-
-客户端里也可以直接启动内置的 **Steam Big Picture**，再从 Steam 中选游戏。
-
-## <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/h-features-dark.webp"><img src="assets/readme/h-features.webp" height="50" alt=""></picture>&nbsp;功能与设置
-
-[视频 HDR 与色彩](docs/zh-CN/features.md#hdr-与色彩) · [基地虚拟显示器](docs/zh-CN/features.md#基地虚拟显示器-zakodisplay) · [画面捕获与编码](docs/zh-CN/features.md#捕获-编码与性能) · [手柄与 DualSense](docs/zh-CN/features.md#dualsense-与虚拟手柄) · [音频与麦克风透传](docs/zh-CN/features.md#音频与麦克风透传) · [独立桌面控制面板](docs/zh-CN/features.md#桌面控制面板)
-
-## <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/h-help-dark.webp"><img src="assets/readme/h-help.webp" height="50" alt=""></picture>&nbsp;帮助与参与
-
-- [FAQ 与排障](docs/zh-CN/faq.md)：卡顿、丢帧、连接、声音和 DualSense 自动滚动等问题。
-- [升级说明](docs/zh-CN/upgrading.md)：正式版、测试版、配置保留与更新后检查。
-- [文档目录](docs/zh-CN/README.md)：按任务找到使用与开发指南。
-- [官网](https://www.alkaidlab.com/) · [国内官网](https://www.alkaidlab.cn/) · [QQ 交流群](https://qm.qq.com/q/vIVhpjDMic)。
-- [提交问题](https://github.com/AlkaidLab/foundation-sunshine/issues) · [讨论与建议](https://github.com/AlkaidLab/foundation-sunshine/discussions) · [贡献指南](docs/contributing.md)。
-
-感谢 [LizardByte/Sunshine](https://github.com/LizardByte/Sunshine)、[Moonlight](https://moonlight-stream.org/)、[ZakoDisplay](https://github.com/qiin2333/zako-vdd)，以及开发、测试和翻译贡献者。项目遵循 [GPL-3.0 许可证](https://github.com/AlkaidLab/foundation-sunshine/blob/master/LICENSE)。
-
-觉得好用就点个 Star。才不是为了这个继续修 bug 的呢。
-
+</details>
 
 ## 基地开发团队成员
 
