@@ -10,7 +10,7 @@
 
 ### 被控端（Sunshine）
 
-准备一台 Windows 10 22H2 或更新系统的电脑，显卡需支持硬件视频编码。要试用**本分支**，请到[本分支的 Windows 构建记录](https://github.com/LeiSureLyYrsc/foundation-sunshine-kanade/actions/workflows/main.yml?query=branch%3Afeat%2Fstandalone-core-web)，选择已成功完成的构建，在页面底部的 **Artifacts** 下载 Windows 产物。下载可能需要登录 GitHub。
+准备一台 Windows 10 22H2 或更新系统的电脑，显卡需支持硬件视频编码。打开 [Sunshine 主机端 · Windows 检查与打包](https://github.com/LeiSureLyYrsc/foundation-sunshine-kanade/actions/workflows/main.yml?query=branch%3Amaster)，选择 `master` 上成功打包的一次记录。在 **Artifacts** 下载名称以 `sunshine-windows-r` 开头的主机端安装包合集，不要选调试符号。标为「快速检查」的运行不出包。下载可能需要登录 GitHub。
 
 例如，[提交 `415145a` 的成功构建](https://github.com/LeiSureLyYrsc/foundation-sunshine-kanade/actions/runs/46308872989) 提供了 `sunshine-windows-r16`。解压后，首次使用选文件名以 `WindowsInstaller.exe` 结尾的安装包；用同一构建的 `SHA256SUMS.txt` 核对文件。**这是已有提交的测试包，不等于分支最新代码，也不等于正式发行版。** 如果要测试某项新改动，请先核对构建页面上的提交号。不要从不同构建拼装 EXE 和 DLL。
 

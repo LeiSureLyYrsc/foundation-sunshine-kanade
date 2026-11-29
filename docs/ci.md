@@ -1,7 +1,7 @@
 # CI 流水线说明
 
 面向贡献者：一个改动会触发哪些检查、怎么强制全量运行、编译缓存怎么用、怎么发布预发布、怎么在本地复现。
-工作流是 `.github/workflows/main.yml`（名称 *Build and Release*），辅助脚本在 `scripts/ci/`。
+日常只需要一个入口：[Sunshine 主机端 · Windows 检查与打包](../.github/workflows/main.yml)（原名 *Build and Release*，文件仍是 `main.yml`）。Actions 记录标题会写明用途和分支。想下载主机端，看成功记录的 **Artifacts**：`sunshine-windows-r<构建号>-Foundation-Core-x64-package-<分支>` 包含安装器和便携包；`sunshine-symbols-…` 是调试符号，不是安装包。以前的构建仍用旧名字。
 
 ## 每个场景跑什么
 
@@ -18,7 +18,8 @@
 | PR：只改其它工作流（`.github/workflows/` 下除 `main.yml` 外的文件、`.github/dependabot.yml`） | actionlint、所有 `run` 块的 `bash -n`、脚本单测 | 其余全部 |
 | PR：改了 `main.yml`、`.github/actions`、`scripts/ci` | 静态检查、Web UI 4 个分片、Windows 构建 + 测试（流水线自己的改动必须被真正执行一次）；**不含打包** | 打包 |
 | push 到 master | 同一套路由；改代码则构建、测试、打包并上传工件 | 只改文档/工作流时不构建 |
-| 手动运行（Run workflow） | 全部 | — |
+| 手动 `windows-package`（默认） | Windows 编译、原生测试、安装／卸载验证和打包 | — |
+| 手动 `fast-checks` | 工作流静态检查、许可证和文档链接 | 不编译、不上传安装包，也不能发布 |
 | 预发布 | 见下文"发布" | — |
 
 被条件跳过的**作业**报告为成功；不使用 `on.paths`，因为被路径过滤跳过的**工作流**会让必需检查一直 Pending
@@ -30,7 +31,7 @@
 
 ## 强制全量运行
 
-- Actions → Build and Release → Run workflow：任何分支都跑全部作业。
+- Actions → **Sunshine 主机端 · Windows 检查与打包** → **Run workflow**。保留默认 `windows-package` 可跑完整验证；只想检查工作流和文档时选 `fast-checks`。脚本也可运行 `gh workflow run main.yml --ref master -f validation=fast-checks`。快速检查通过不代表 Windows 包通过验收。
 - 在 PR 里改一个流水线文件（`main.yml`、`.github/actions/*`、`scripts/ci/*`）会跑 Web UI 分片和 Windows 构建 + 测试，但**不会打包**；
   要验证完整的打包流程，用 Run workflow，或者让这个 PR 同时改动安装器相关的文件（`cmake/packaging`、`scripts/*installer*` 等）。
 - 文件数达到 API 上限（pull request 3000，push 300）、新建分支、强制推送：分类失败时一律当作"全部改动"。
@@ -79,7 +80,7 @@ libcrypto 需要链接 bcrypt、主机名校验不再回退 CN），修复见 PR
 
 **每周巡检**（`.github/workflows/msys2-toolchain-watch.yml`，周一 03:23 UTC；定时事件只在 master 上运行，源 `gh-events-20261116`）
 读仓库数据库与固定版本对比：任何包出现更新的 MAJOR（openssl 还看 MINOR）就用 `GITHUB_TOKEN` 派发一次「不固定版本」的验证构建
-（*Build and Release* 的 `toolchain_probe` 输入，装最新包），并打开或更新唯一一个带 `toolchain-watch` 标签的 issue，标题如
+（`main.yml` 的 `toolchain_probe` 输入，装最新包），并打开或更新唯一一个带 `toolchain-watch` 标签的 issue，标题如
 「工具链有大版本更新：openssl 4.1 → 4.2」，正文列出全部变化并附验证构建链接。没有大版本变化不发 issue；固定版本追上后，下一次
 巡检自动关闭旧 issue。手动 Run workflow 可以在任意分支演练：`simulate-newer` 输入模拟新版本，勾选 `trigger-probe` 连验证构建的
 派发一起演练。
@@ -90,7 +91,7 @@ libcrypto 需要链接 bcrypt、主机名校验不再回退 CN），修复见 PR
 
 - 测什么发什么：pull request、push、夜间构建和发布构建都默认使用 MSYS2 UCRT64 的 Clang + LLD，完整编译、原生测试和 PE 发布门禁跑在 Clang 产物上。
   `CI_TOOLCHAIN=gcc` 或手动运行的 `toolchain=gcc` 可切到 GCC。
-- GCC 是回退，由 `.github/workflows/gcc-fallback.yml` 每晚（UTC 21:47，合并到 master 后生效）派发一次 GCC 的完整构建（8 个分片冷编译、全部原生测试、发布门禁、打包）并等它结束；
+- GCC 是备用编译器，由 `.github/workflows/gcc-fallback.yml` 每周日 UTC 21:47 或手动派发完整的 GCC 构建（冷编译、原生测试、发布门禁和打包）；主用的 Clang 仍保留每晚验证。
   失败就打开或更新唯一一个带 `gcc-fallback` 标签的 issue，成功后自动关闭。GCC 构建不保存也不修剪编译缓存（只有主工具链才保存），所以不会挤掉 Clang 的缓存。
 - GCC 回退的 Release 编译使用 `-Os`。2026-11-20 同一提交的 GCC 夜间构建安装器为 46,583,321 字节，超过 46,000,000 字节的发布预算；Clang 为 43,172,884 字节。
   `-Os` 保留除“经常增大代码”之外的 `-O2` 优化（GCC 16.2 手册，Optimize Options，源 `gcc-optimize-options-16.2.0`），只作用于回退工具链；Clang 发布构建仍用 `-O3`。
@@ -173,7 +174,7 @@ hosted runner 的 CPU 型号不统一，同样的工作在慢机器上要多花�
 
 - master 的代码 push 会构建、测试、打包，并把安装包、便携包、校验文件作为工件上传（保留期按 `retention-days`），
   但**默认不发布预发布**。
-- 发布一个预发布：Actions → Build and Release → Run workflow → 在 master 上勾选 `publish`。
+- 发布一个预发布：Actions → **Sunshine 主机端 · Windows 检查与打包** → **Run workflow** → 在 master 选择 `windows-package` 并勾选 `publish`。
   构建成功后，`publish` 作业下载本次运行的工件，用 `gh release create --prerelease` 创建发布，
   标签与 push 路径相同（`v年.月日.时分秒`，由提交者时间算出，见 `scripts/ci/release-info.py`），资产挂在发布上。
   只有 `publish` 作业持有 `contents: write`。

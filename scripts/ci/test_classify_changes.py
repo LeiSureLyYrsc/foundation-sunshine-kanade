@@ -2,6 +2,8 @@
 
 import importlib.util
 import pathlib
+import subprocess
+import sys
 import unittest
 
 spec = importlib.util.spec_from_file_location("classify", pathlib.Path(__file__).with_name("classify-changes.py"))
@@ -109,7 +111,7 @@ class ClassifyTest(unittest.TestCase):
         for path in ("README.md", "docs/authority/source-index.tsv", "assets/readme/p3.webp"):
             f = classify.classify([path], "push")
             self.assertTrue(f["webui_inputs"], path)
-            self.assertFalse(f["build"] or f["any_code"], path)
+            self.assertFalse(f["build"] or f["any_code"] or f["package"], path)
 
     def test_web_ui_source_only_push_builds_and_packages(self):
         f = classify.classify(["src_assets/common/assets/web/pages/example.vue"], "push")
@@ -133,7 +135,25 @@ class ClassifyTest(unittest.TestCase):
     def test_workflow_only_push_does_not_build(self):
         f = classify.classify([".github/workflows/translate-readme.yml"], "push")
         self.assertTrue(f["workflow"])
-        self.assertFalse(f["build"])
+        self.assertFalse(f["build"] or f["package"])
+
+    def test_dispatch_matrix(self):
+        cli = pathlib.Path(__file__).with_name('classify-changes.py')
+        for event, args, code, expected in (
+            ('workflow_dispatch', [], 0, 'package=true'),
+            ('workflow_dispatch', ['--validation', 'windows-package', '--full-requested', 'true'], 0, 'package=true'),
+            ('workflow_dispatch', ['--validation', 'fast-checks'], 0, 'package=false'),
+            ('workflow_dispatch', ['--validation', 'fast-checks', '--full-requested', 'true'], 2, ''),
+            ('push', ['--validation', 'fast-checks'], 2, ''),
+            ('schedule', [], 0, 'package=true'),
+        ):
+            with self.subTest(event=event, args=args):
+                r = subprocess.run([sys.executable, str(cli), '--event', event, *args], input='', capture_output=True, text=True)
+                self.assertEqual(r.returncode, code, r.stderr)
+                if expected: self.assertIn(expected, r.stdout.splitlines())
+                if expected == 'package=false':
+                    for flag in ('build=false', 'webui=false', 'workflow=true', 'docs_touched=true'):
+                        self.assertIn(flag, r.stdout.splitlines())
 
     def test_empty_is_not_docs(self):
         self.assertFalse(classify.classify([])["docs"])

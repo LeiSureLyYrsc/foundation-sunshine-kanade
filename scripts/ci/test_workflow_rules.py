@@ -358,6 +358,21 @@ class ShardTest(unittest.TestCase):
 
 
 class CoreJobGraphTest(unittest.TestCase):
+    def test_dispatch_profiles_and_artifact_consumers(self):
+        workflow = load()
+        profile = workflow[True]['workflow_dispatch']['inputs']['validation']
+        self.assertEqual(profile['default'], 'windows-package')
+        self.assertEqual(profile['options'], ['windows-package', 'fast-checks'])
+        jobs = workflow['jobs']
+        route = step(jobs['changes'], 'Classify the change')
+        for option in ('publish', 'publish_stable', 'toolchain_probe', 'sharded_cold'):
+            self.assertIn(f'inputs.{option}', route['env']['FULL_REQUESTED'])
+        self.assertIn('sunshine-windows-r${GITHUB_RUN_NUMBER}-Foundation-Core-x64-package-', route['run'])
+        self.assertEqual(step(jobs['build_win'], 'Upload Artifacts')['with']['name'], '${{ needs.changes.outputs.artifact_name }}')
+        download = next(s for s in jobs['publish']['steps'] if 'download-artifact' in s.get('uses', ''))
+        self.assertEqual(download['with']['name'], '${{ needs.changes.outputs.artifact_name }}')
+        self.assertEqual(jobs['setup_ui']['if'], "needs.changes.outputs.package == 'true'")
+
     def test_dependencies_exist_and_no_job_builds_the_desktop_panel(self):
         jobs = load()["jobs"]
         self.assertNotIn("panel_build", jobs)

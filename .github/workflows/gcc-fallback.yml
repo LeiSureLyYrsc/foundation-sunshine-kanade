@@ -1,14 +1,9 @@
-# GCC 是 Clang 发布工具链的回退，所以要证明它随时能用：每晚在默认分支上派发一次 GCC 的完整构建（冷编译、全部原生测试、PE 发布门禁、
-# 打包），等它结束；失败就打开或更新唯一一个跟踪 issue，成功就自动关闭。
-# 定时事件只在默认分支上运行（GitHub Docs, "Events that trigger workflows", schedule；源 gh-events-20261116），
-# 所以合并到 master 后才会每晚跑；手动运行可以在任意分支上演练整条路径。
-# GCC 构建不保存编译缓存（主工具链才保存，见 main.yml 的 Save compiler cache），所以它每晚都是 8 个分片的冷编译，也不会挤掉 Clang 的缓存。
-
+# Weekly full GCC fallback; manual dispatch remains available on any branch.
 name: GCC Fallback
 
 on:
   schedule:
-    - cron: '47 21 * * *'
+    - cron: '47 21 * * 0'  # weekly; the release Clang toolchain still runs nightly
   workflow_dispatch:
 
 permissions:

@@ -105,9 +105,10 @@ def classify(paths, event="pull_request"):
 
 def routes(flags, event):
     pull_request = event == "pull_request"
+    build = flags["cpp"] or (not pull_request and flags["any_code"])
     return {
-        "build": flags["cpp"] or (not pull_request and flags["any_code"]),
-        "package": not pull_request or flags["installer"],
+        "build": build,
+        "package": build and (not pull_request or flags["installer"]),
     }
 
 
@@ -115,10 +116,17 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--all", action="store_true", help="turn every code flag on (manual runs, schedules)")
     parser.add_argument("--event", default="pull_request")
+    parser.add_argument("--validation", choices=("windows-package", "fast-checks"), default="windows-package")
+    parser.add_argument("--full-requested", choices=("true", "false"), default="false")
     parser.add_argument("--output")
     args = parser.parse_args()
     paths = [line.strip() for line in sys.stdin if line.strip()]
-    if args.all or not paths:
+    if args.validation == "fast-checks":
+        if args.event != "workflow_dispatch" or args.full_requested == "true":
+            parser.error("fast-checks is manual only and cannot publish, probe the toolchain or request compile shards")
+        flags = classify([], "pull_request")
+        flags.update(workflow=True, docs_touched=True)
+    elif args.all or not paths:
         flags = {"cpp": True, "webui": True, "webui_inputs": True, "installer": True, "workflow": True, "docs": False,
                  "docs_touched": True, "any_code": True}
         flags.update(routes(flags, "manual"))
