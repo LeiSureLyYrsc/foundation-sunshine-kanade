@@ -117,13 +117,16 @@ namespace confighttp::configuration {
       outputTree.put("version", build_info::version());
 
       auto vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
+      const auto kanade = config::get_kanade_config();
       for (auto &[name, value] : vars) {
         // widget_token 是本地端点凭证,不回显明文;只暴露是否已配置
-        if (name == "widget_token" || name == "mat_live_pipe" || name == "mat_live_producer") {
+        if (name == "kanade_enabled" || name == "kanade_service_url" || name == "widget_token" || name == "mat_live_pipe" || name == "mat_live_producer") {
           continue;
         }
         outputTree.put(std::move(name), std::move(value));
       }
+      outputTree.put("kanade_enabled", kanade.enabled ? "true" : "false");
+      outputTree.put("kanade_service_url", kanade.service_url);
       outputTree.put("widget_token_configured", !config::sunshine.widget_token.empty());
 
 #ifdef _WIN32
@@ -275,6 +278,42 @@ namespace confighttp::configuration {
         outputTree.put("status", "false");
         outputTree.put("error", "invalid controller configuration patch");
       }
+    }
+
+    void
+    saveKanadeConfig(resp_https_t response, req_https_t request) {
+      if (!check_content_type(response, request, "application/json")) return;
+      if (!authenticate(response, request)) return;
+      print_req(request);
+
+      json body;
+      if (!read_json_body(response, request, body)) return;
+      if (!body.is_object() || body.size() != 2 || !body.contains("kanade_enabled") ||
+          !body.contains("kanade_service_url") || !body.at("kanade_enabled").is_boolean() ||
+          !body.at("kanade_service_url").is_string()) {
+        write_json(std::move(response), web::StatusCode::bad_request, {
+          { "status", false },
+          { "error", "body must contain kanade_enabled (boolean) and kanade_service_url (string)" },
+        });
+        return;
+      }
+      const auto enabled = body.at("kanade_enabled").get<bool>();
+      const auto service_url = body.at("kanade_service_url").get<std::string>();
+      if ((!service_url.empty() && !config::is_valid_kanade_service_url(service_url)) || (enabled && service_url.empty())) {
+        write_json(std::move(response), web::StatusCode::bad_request, {
+          { "status", false },
+          { "error", "kanade_service_url must be an HTTPS origin without credentials, path, query or fragment; it is required when enabled" },
+        });
+        return;
+      }
+      if (!config::save_kanade_config(enabled, service_url)) {
+        write_json(std::move(response), web::StatusCode::internal_server_error, {
+          { "status", false },
+          { "error", "failed to persist Kanade configuration" },
+        });
+        return;
+      }
+      write_json(std::move(response), web::StatusCode::ok, { { "status", true } });
     }
 
     void
@@ -511,6 +550,7 @@ namespace confighttp::configuration {
   register_routes(https_server_t &server) {
     server.resource["^/api/config$"]["GET"] = getConfig;
     server.resource["^/api/config$"]["POST"] = saveConfig;
+    server.resource["^/api/config/kanade$"]["POST"] = saveKanadeConfig;
     server.resource["^/api/config/reset$"]["GET"] = getConfigReset;
     server.resource["^/api/config/reset$"]["POST"] = resetConfig;
     server.resource["^/api/config/reset/restore$"]["POST"] = restoreConfigReset;

@@ -28,7 +28,7 @@ test('the pages move through webShell.nav and webShell.openConfig, which are jum
   const shell = await read('../views/WebShell.vue')
   assert.match(shell, /const jumpNav = \{ \.\.\.nav, go: \(id, params, opts\) => jumps\.jump\(\(\) => nav\.go\(id, params, opts\)\) \}/)
   assert.match(shell, /provide\('webShell', \{ hideList, nav: jumpNav, openConfig: jumpConfig,/)
-  assert.match(shell, /const onRail = \(item\) => \(item\.id === 'settings-hub' \? nav\.go\('settings-hub'\) : nav\.selectRail\(item\.id\)\)/)
+  assert.match(shell, /const onRail = \(item\) => \(item\.id === 'settings-hub' \|\| item\.id === 'online-mode' \? nav\.go\(item\.id\) : nav\.selectRail\(item\.id\)\)/)
   assert.match(shell, /restore: \(place\) => \{ if \(place\.params\?\.tab \|\| place\.id === 'config'\) openConfig\(place\.params \|\| \{ tab: 'general' \}\); else nav\.go\(place\.id, place\.params\) \}/)
 })
 test('the search is its icon when the version leaves it no room; a phone has no title-bar version (its 帮助与关于 page, the 关于 page, shows it)', async () => {

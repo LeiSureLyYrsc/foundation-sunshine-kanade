@@ -148,7 +148,7 @@ ConsoleCtrlHandler(DWORD type) {
 }
 #endif
 
-// Unused on Windows when the GUI agent owns the tray (SUNSHINE_TRAY=0): the
+  // Unused on Windows when the optional GUI agent owns the tray (SUNSHINE_TRAY=0): the
 // only remaining reader is the POSIX main-loop condition below.
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
 [[maybe_unused]] constexpr bool tray_is_enabled = true;
@@ -807,10 +807,9 @@ main(int argc, char *argv[]) {
   crash::context::set_phase(crash::context::phase_e::tray);
 
 #if defined(_WIN32) && defined(SUNSHINE_GUI_TRAY) && SUNSHINE_GUI_TRAY >= 1
-  // The service wrapper owns user-session agent startup in service mode, and
-  // it restarts the agent when the process is killed. Standalone and portable
-  // runs are not SYSTEM, so Core watches the agent itself.
-  if (!platf::is_running_as_system()) {
+  // The service wrapper starts the configured tray agent in service mode.
+  // Standalone and portable Core runs watch it themselves.
+  if (config::sunshine.system_tray && !platf::is_running_as_system()) {
     platf::supervise_gui_agent();
   }
 #endif

@@ -18,17 +18,13 @@ namespace default_apps {
     try {
       pt::ptree tree;
       file_handler::read_json(file_name, tree);
-      const auto offered = offer_big_screen(tree, locale_is_zh(locale));
       const auto marked = stamp_defaults(tree);
       // the names follow the language from the start too: a host whose language was set before the entries were marked never changes it again
       const auto renamed = retitle(tree, locale);
-      if (!offered && !marked && !renamed) {
+      if (!marked && !renamed) {
         return;
       }
       file_handler::write_json(file_name, tree);
-      if (offered) {
-        BOOST_LOG(info) << "Default apps: offered ["sv << big_screen_id << "] once; delete it from the Applications tab and it stays deleted"sv;
-      }
       if (marked) {
         BOOST_LOG(info) << "Default apps: marked the default entries (names follow the language until they are renamed)"sv;
       }

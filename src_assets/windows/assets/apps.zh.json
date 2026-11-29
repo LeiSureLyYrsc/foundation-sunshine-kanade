@@ -17,34 +17,6 @@
           "name": "触摸键盘",
           "cmd": ".\\tools\\qiin-tabtip.exe",
           "elevated": "false"
-        },
-        {
-          "id": "rjeOKHmcdL",
-          "name": "桌宠",
-          "cmd": ".\\assets\\gui\\sunshine-gui.exe --toolbar",
-          "elevated": "false"
-        }
-      ]
-    },
-    {
-      "name": "大屏",
-      "default-id": "big-screen",
-      "image-path": "bigscreen.png",
-      "hero": "bigscreen-hero.png",
-      "fs-kind": "bigscreen",
-      "fs-default": "true",
-      "exclude-global-prep-cmd": "false",
-      "auto-detach": "true",
-      "wait-all": "true",
-      "exit-timeout": "5",
-      "detached": [
-        ".\\assets\\gui\\sunshine-gui.exe --desktop"
-      ],
-      "prep-cmd": [
-        {
-          "do": "",
-          "undo": ".\\assets\\gui\\sunshine-gui.exe --close-desktop",
-          "elevated": "false"
         }
       ]
     },

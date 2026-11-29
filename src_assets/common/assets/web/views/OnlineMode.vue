@@ -1,7 +1,59 @@
 <template>
   <div class="m-app m-root online-mode-page">
-    <MPage :title="T.panel.title">
-      <KanadeOnlinePanel :state="state" :busy="busy" :locale="String(locale)" @action="onAction" />
+    <MPage :title="T.sidebar.label">
+      <MSection :title="T.settings.title">
+        <p class="kanade-settings__intro">{{ T.settings.description }}</p>
+        <MBanner v-if="loadError" tone="error" icon="error">{{ loadError }}</MBanner>
+        <MBanner v-if="saveError" tone="error" icon="error">{{ saveError }}</MBanner>
+        <MBanner v-if="saved" tone="success" icon="check">{{ T.settings.savedNotice }}</MBanner>
+        <MGroup>
+          <MSwitchItem
+            :model-value="draftEnabled"
+            :title="T.settings.mode"
+            :text="draftEnabled ? T.settings.enabled : T.settings.disabled"
+            :disabled="loadingSettings || saving"
+            @update:model-value="draftEnabled = $event"
+          />
+          <MFieldItem
+            v-model="draftServiceUrl"
+            type="url"
+            :label="T.settings.serviceUrl"
+            :supporting="T.settings.serviceUrlHint"
+            :error="urlError"
+            placeholder="https://kanade.example:8443"
+            autocomplete="url"
+            spellcheck="false"
+            :disabled="loadingSettings || saving"
+          />
+        </MGroup>
+        <div class="kanade-settings__actions">
+          <MButton icon="save" :loading="saving" :disabled="!canSave" @click="saveSettings">
+            {{ saving ? T.settings.saving : T.settings.save }}
+          </MButton>
+          <a
+            v-if="accountLoginUrl"
+            class="kanade-settings__login"
+            :href="accountLoginUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <MIcon name="open_in_new" />
+            <span>{{ T.settings.login }}</span>
+          </a>
+          <span v-else class="kanade-settings__no-login">{{ T.settings.noLogin }}</span>
+        </div>
+        <MFooter v-if="!loadingSettings && !loadError">{{ T.settings.saved }} · {{ T.settings.savedMode }}: {{ savedEnabled ? T.settings.enabled : T.settings.disabled }}</MFooter>
+        <MFooter v-if="!loadingSettings && !loadError && savedServiceUrl">{{ T.settings.saved }} · {{ T.settings.serviceUrl }}: {{ savedServiceUrl }}</MFooter>
+      </MSection>
+
+      <MSection :title="T.settings.runtimeTitle">
+        <MGroup>
+          <MItem :title="T.settings.companion" :text="T.settings.companionHint">
+            <template #trail><MChip tone="tertiary">{{ T.settings.companionUnknown }}</MChip></template>
+          </MItem>
+        </MGroup>
+        <KanadeOnlinePanel :state="state" :busy="busy" :locale="String(locale)" @action="onAction" />
+      </MSection>
     </MPage>
   </div>
 </template>
@@ -9,15 +61,16 @@
 <script setup>
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { MPage } from 'foundation-ui/vue'
+import { MBanner, MButton, MChip, MFieldItem, MFooter, MGroup, MIcon, MItem, MPage, MSection, MSwitchItem } from 'foundation-ui/vue'
 import KanadeOnlinePanel from '../components/kanade/KanadeOnlinePanel.vue'
 import { KANADE_ONLINE_MAX_AGE_MS, KANADE_ONLINE_REFRESH_MS, expireKanadeOnlineState, kanadeOnlineTexts, readKanadeOnlineState } from '../utils/kanadeOnlineMode.js'
 import { apiJson } from '../utils/apiFetch.js'
+import { isKanadeServiceOrigin, normalizeKanadeServiceOrigin, kanadeAccountLoginUrl, kanadeSettingsFromConfig, saveKanadeSettings } from '../utils/kanadeConfig.js'
 
-// 在线模式 (stream): the host's optional online state, read from the one place the host already publishes it to a page of
-// this origin, GET /api/tray/state, through the session this page already has. Nothing else is asked of the network and no
-// address is guessed: the companion and the User Center are separate programs with no trusted way in from here yet, so
-// their entries stay disabled and the panel says why. The native PIN is the page 连接设备 of this shell.
+// The page deliberately keeps local Core configuration, the independently
+// observed host status, and account sign-in as separate concerns. The external
+// account link always comes from the last successful GET /api/config, never the
+// editable draft, and no cloud credential is collected here.
 const TIMEOUT_MS = 6000
 
 const { locale } = useI18n()
@@ -25,9 +78,64 @@ const shell = inject('webShell', null)
 const T = computed(() => kanadeOnlineTexts(String(locale.value)))
 const state = ref(readKanadeOnlineState(null, { failure: 'read' }))
 const busy = ref(false)
+const loadingSettings = ref(true)
+const saving = ref(false)
+const saved = ref(false)
+const loadError = ref('')
+const saveError = ref('')
+const draftEnabled = ref(false)
+const draftServiceUrl = ref('')
+const savedEnabled = ref(false)
+const savedServiceUrl = ref('')
 let request = null
 let poll = null
 let expiration = null
+
+const invalidUrl = computed(() => !isKanadeServiceOrigin(draftServiceUrl.value))
+const normalizedDraftUrl = computed(() => normalizeKanadeServiceOrigin(draftServiceUrl.value))
+const urlError = computed(() => invalidUrl.value ? T.value.settings.invalidUrl : draftEnabled.value && !draftServiceUrl.value ? T.value.settings.urlRequired : '')
+const canSave = computed(() => !loadingSettings.value && !loadError.value && !saving.value && !invalidUrl.value && !(draftEnabled.value && !draftServiceUrl.value))
+const accountLoginUrl = computed(() => kanadeAccountLoginUrl(savedServiceUrl.value))
+
+async function loadSettings() {
+  loadingSettings.value = true
+  loadError.value = ''
+  try {
+    const current = await apiJson('/api/config', { cache: 'no-store' })
+    const settings = kanadeSettingsFromConfig(current)
+    draftEnabled.value = settings.enabled
+    draftServiceUrl.value = settings.serviceUrl
+    savedEnabled.value = settings.enabled
+    savedServiceUrl.value = settings.serviceUrl
+  } catch {
+    loadError.value = T.value.settings.loadFailed
+  } finally {
+    loadingSettings.value = false
+  }
+}
+
+async function saveSettings() {
+  if (!canSave.value) return
+  saving.value = true
+  saved.value = false
+  saveError.value = ''
+  try {
+    const settings = await saveKanadeSettings({ enabled: draftEnabled.value, serviceUrl: normalizedDraftUrl.value })
+    savedEnabled.value = settings.enabled
+    savedServiceUrl.value = settings.serviceUrl
+    saved.value = true
+  } catch (error) {
+    saveError.value = error?.code === 'kanade_config_unsupported'
+      ? T.value.settings.unsupported
+      : error instanceof TypeError && /valid HTTPS service origin/.test(error.message)
+        ? T.value.settings.invalidUrl
+        : error instanceof TypeError && /before enabling/.test(error.message)
+          ? T.value.settings.urlRequired
+          : T.value.settings.saveFailed
+  } finally {
+    saving.value = false
+  }
+}
 
 function expire() {
   clearTimeout(expiration)
@@ -69,6 +177,7 @@ function onAction(id) {
 }
 
 onMounted(() => {
+  void loadSettings()
   void refresh()
   poll = setInterval(() => { expire(); void refresh() }, KANADE_ONLINE_REFRESH_MS)
 })
@@ -78,3 +187,55 @@ onBeforeUnmount(() => {
   request?.abort()
 })
 </script>
+
+<style scoped>
+.kanade-settings__intro {
+  max-width: 68ch;
+  margin: 0 0 18px;
+  color: var(--m-color-on-surface-variant, #5f6268);
+  line-height: 1.6;
+}
+
+.kanade-settings__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+  margin: 18px 0 4px;
+}
+
+.kanade-settings__login {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--m-color-primary, #6750a4) 35%, transparent);
+  border-radius: 999px;
+  color: var(--m-color-primary, #6750a4);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+.kanade-settings__login:hover {
+  border-color: var(--m-color-primary, #6750a4);
+  background: color-mix(in srgb, var(--m-color-primary, #6750a4) 9%, transparent);
+  transform: translateY(-1px);
+}
+
+.kanade-settings__login:focus-visible {
+  outline: 2px solid var(--m-color-primary, #6750a4);
+  outline-offset: 3px;
+}
+
+.kanade-settings__no-login {
+  color: var(--m-color-on-surface-variant, #5f6268);
+  font-size: .9rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kanade-settings__login { transition: none; }
+  .kanade-settings__login:hover { transform: none; }
+}
+</style>

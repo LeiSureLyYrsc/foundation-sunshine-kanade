@@ -216,6 +216,15 @@ namespace config {
     std::string client_fingerprint_rules_url;
     std::string client_fingerprint_rules_certificate;
     int client_fingerprint_rules_refresh_hours;
+    // Optional external companion configuration. This does not establish
+    // Kanade status or affect local streaming/pairing operations.
+    bool kanade_enabled = false;
+    std::string kanade_service_url;
+  };
+
+  struct kanade_config_t {
+    bool enabled = false;
+    std::string service_url;
   };
 
   struct input_t {
@@ -337,6 +346,18 @@ namespace config {
 
   bool
   update_config(const std::map<std::string, std::string> &updates);
+
+  /** True only for an HTTPS origin with no credentials, path, query or fragment. */
+  bool
+  is_valid_kanade_service_url(std::string_view value);
+
+  /** Persist the two online-mode settings together, preserving unrelated config bytes. */
+  bool
+  save_kanade_config(bool enabled, std::string_view service_url);
+
+  /** Read the online-mode settings as a synchronized snapshot. */
+  kanade_config_t
+  get_kanade_config();
 
   /**
    * Run `work` while no other save of the settings file runs (the lock of update_config and update_full_config), so that a reset of the settings file does not

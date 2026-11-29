@@ -17,34 +17,6 @@
           "name": "Touch Keyboard",
           "cmd": ".\\tools\\qiin-tabtip.exe",
           "elevated": "false"
-        },
-        {
-          "id": "rjeOKHmcdL",
-          "name": "Desktop Pet",
-          "cmd": ".\\assets\\gui\\sunshine-gui.exe --toolbar",
-          "elevated": "false"
-        }
-      ]
-    },
-    {
-      "name": "Big Screen",
-      "default-id": "big-screen",
-      "image-path": "bigscreen.png",
-      "hero": "bigscreen-hero.png",
-      "fs-kind": "bigscreen",
-      "fs-default": "true",
-      "exclude-global-prep-cmd": "false",
-      "auto-detach": "true",
-      "wait-all": "true",
-      "exit-timeout": "5",
-      "detached": [
-        ".\\assets\\gui\\sunshine-gui.exe --desktop"
-      ],
-      "prep-cmd": [
-        {
-          "do": "",
-          "undo": ".\\assets\\gui\\sunshine-gui.exe --close-desktop",
-          "elevated": "false"
         }
       ]
     },

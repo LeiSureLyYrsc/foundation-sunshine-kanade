@@ -26,10 +26,6 @@ on:
     - cron: '17 20 * * *'
   workflow_dispatch:
     inputs:
-      gui_run_id:
-        description: 'Optional successful Panel artifact run; its commit must match the Panel submodule'
-        type: string
-        default: ''
       publish:
         description: 'Publish a pre-release of this master build (the release step is skipped otherwise)'
         type: boolean
@@ -105,7 +101,6 @@ jobs:
       # inputs only, a push to master or a manual run for any code, the Web UI sources included. README.md and the other files
       # only the Web UI tests read never build.
       build: ${{ steps.classify.outputs.build }}
-      panel_version: ${{ steps.panel_version.outputs.version }}
     steps:
       - name: Checkout the CI scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -113,32 +108,6 @@ jobs:
           sparse-checkout: scripts/ci
           persist-credentials: false
 
-      # An explicitly paired GUI is a debugging input, never a production release input. Reject the combination before
-      # setup_release or any build starts; the same dispatch remains available with publication disabled.
-      - name: Reject publishing a paired GUI debug build
-        env:
-          EVENT: ${{ github.event_name }}
-          GUI_RUN_ID: ${{ inputs.gui_run_id }}
-          PUBLISH: ${{ inputs.publish }}
-          PUBLISH_STABLE: ${{ inputs.publish_stable }}
-        run: |
-          set -euo pipefail
-          if [[ "$EVENT" == workflow_dispatch && -n "$GUI_RUN_ID" && ( "$PUBLISH" == true || "$PUBLISH_STABLE" == true ) ]]; then
-            echo "::error title=Publish::gui_run_id is a debug-only input and cannot be combined with publish or publish_stable"
-            exit 1
-          fi
-
-      # The local Panel build is versioned from this commit, not from a release or a moving tag.
-      - name: Read and validate the pinned Panel source version
-        id: panel_version
-        run: |
-          set -euo pipefail
-          version="$(tr -d '[:space:]' < scripts/ci/panel-version.txt)"
-          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ || "$version" == 0.0.0-dev ]]; then
-            echo "::error title=Panel version::invalid Panel version: $version"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # The file list comes from the REST API (a pull request's files, or the compare of a push): no history to fetch and
       # no third-party action in the path. Manual runs, a push that creates a branch, a call that fails and a change too
@@ -189,16 +158,6 @@ jobs:
       # licenses/ fails here and at Windows configure time.
       - name: Every fetched driver has a reviewed license
         run: python3 scripts/ci/check-third-party-licenses.py --root .
-
-  # Build the Panel bundle from the committed gitlink once. The explicit paired dispatch remains a separate, opt-in path;
-  # all ordinary source builds use this same-run artifact and verify its manifest and contents before configuring CMake.
-  panel_build:
-    name: Build pinned Panel input
-    needs: changes
-    if: needs.changes.outputs.build == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.gui_run_id != '')
-    uses: ./.github/workflows/build-pinned-panel.yml
-    with:
-      version: ${{ needs.changes.outputs.panel_version }}
 
   workflow-lint:
     name: Workflow lint
@@ -588,7 +547,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           FORCED: ${{ inputs.sharded_cold }}
-          GUI_RUN_ID: ${{ inputs.gui_run_id }}
           DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
           THIS_REF: ${{ github.ref }}
           FINGERPRINT: ${{ steps.fingerprint.outputs.fingerprint }}
@@ -603,9 +561,6 @@ jobs:
             # The cold-shard claim protocol creates remote refs. Keep
             # isolated online-mode validation on the single Windows runner.
             reason="artifact-only development branch"
-          elif [[ "$EVENT" == workflow_dispatch && -n "$GUI_RUN_ID" ]]; then
-            # Shard jobs don't consume a cross-repository Panel credential.
-            reason="paired GUI artifact"
           elif [[ "$EVENT" == schedule ]]; then
             sharded=true; reason="nightly build"
           elif [[ "$FORCED" == true ]]; then
@@ -646,9 +601,8 @@ jobs:
   # way), while every shard would pay for them.
   shard:
     name: Compile shard ${{ matrix.index }}
-    needs: [changes, setup_release, cold_plan, panel_build]
-    # The explicit paired GUI path uses a single Windows runner instead of compile shards.
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.setup_release.result == 'success' && needs.cold_plan.result == 'success' && needs.cold_plan.outputs.sharded == 'true' && needs.panel_build.result == 'success' }}
+    needs: [changes, setup_release, cold_plan]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.setup_release.result == 'success' && needs.cold_plan.result == 'success' && needs.cold_plan.outputs.sharded == 'true' }}
     permissions:
       contents: write  # refs/claims/<run>/<chunk>: creating a ref is the atomic "this runner builds this chunk" (shard-compile.sh)
       actions: read  # the cache wait below lists cache entries and workflow runs
@@ -677,26 +631,6 @@ jobs:
         with:
           unpinned: ${{ inputs.toolchain_probe == true }}
           toolchain: ${{ env.TOOLCHAIN }}
-
-      # Consume the same-run local Panel build and verify its source manifest and file hashes before configuring CMake.
-      - name: Download pinned Panel artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: pinned-panel-input
-          path: ${{ runner.temp }}/pinned-panel-input
-
-      - name: Verify pinned Panel artifact
-        shell: pwsh
-        env:
-          PANEL_VERSION: ${{ needs.changes.outputs.panel_version }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $dest = "$env:RUNNER_TEMP/pinned-panel-input"
-          python scripts/ci/verify-packaged-panel.py --directory $dest --version $env:PANEL_VERSION `
-            --run-id $env:GITHUB_RUN_ID --run-attempt $env:GITHUB_RUN_ATTEMPT
-          if ($LASTEXITCODE -ne 0) { throw "Panel artifact verification failed with exit code $LASTEXITCODE" }
-          "GUI_BUNDLE_DIR=$dest" >> $env:GITHUB_ENV
-
       # A run that arrives while another run of the same configuration is still compiling waits a little for that
       # run's cache instead of cold-compiling the same objects beside it. Bounded (five minutes) and it never
       # cancels or displaces anything: a concurrency group would, because GitHub keeps only one pending job per
@@ -789,13 +723,12 @@ jobs:
           if [[ "$TOOLCHAIN" == clang ]]; then
             compiler=(-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld -DSUNSHINE_PRECOMPILED_HEADERS=ON)
           fi
-          gui_options=(-DFETCH_GUI=OFF -DSUNSHINE_PREFER_LOCAL_GUI=OFF "-DGUI_DIR=$GUI_BUNDLE_DIR")
           cmake \
             -B build \
             -G Ninja \
             -S . \
             "${compiler[@]}" \
-            "${gui_options[@]}" \
+            -DSUNSHINE_PACKAGE_GUI_AGENT=OFF \
             -DBUILD_DOCS=OFF \
             -DSUNSHINE_RTX_HDR="$SUNSHINE_RTX_HDR" \
             -DSUNSHINE_BUILD_MAT_CAPTURE=OFF \
@@ -911,9 +844,8 @@ jobs:
   # instead of after it takes about 2.5 minutes off the Windows job.
   adapter_config:
     name: Adapter build configuration (no SDK)
-    needs: [changes, cold_plan, panel_build]
-    # Preserve the opt-in paired path; otherwise a real Panel-build skip/failure is never treated as success.
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.cold_plan.result == 'success' && needs.changes.outputs.build == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.gui_run_id != '' && needs.panel_build.result == 'skipped') || needs.panel_build.result == 'success') }}
+    needs: [changes, cold_plan]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.cold_plan.result == 'success' && needs.changes.outputs.build == 'true' }}
     permissions:
       contents: read
     runs-on: windows-latest
@@ -947,39 +879,6 @@ jobs:
             ccache-windows-${{ needs.cold_plan.outputs.fingerprint }}-
             ccache-windows-
 
-      - name: Download pinned Panel artifact
-        if: github.event_name != 'workflow_dispatch' || inputs.gui_run_id == ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: pinned-panel-input
-          path: ${{ runner.temp }}/pinned-panel-input
-
-      - name: Verify pinned Panel artifact
-        if: github.event_name != 'workflow_dispatch' || inputs.gui_run_id == ''
-        shell: pwsh
-        env:
-          PANEL_VERSION: ${{ needs.changes.outputs.panel_version }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $dest = "$env:RUNNER_TEMP/pinned-panel-input"
-          python scripts/ci/verify-packaged-panel.py --directory $dest --version $env:PANEL_VERSION `
-            --run-id $env:GITHUB_RUN_ID --run-attempt $env:GITHUB_RUN_ATTEMPT
-          if ($LASTEXITCODE -ne 0) { throw "Panel artifact verification failed with exit code $LASTEXITCODE" }
-          "GUI_BUNDLE_DIR=$dest" >> $env:GITHUB_ENV
-
-      - name: Fetch paired GUI artifact
-        if: github.event_name == 'workflow_dispatch' && inputs.gui_run_id != ''
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.PANEL_READ_TOKEN }}
-          GUI_RUN_ID: ${{ inputs.gui_run_id }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          if (-not $env:GH_TOKEN) { throw 'Paired GUI artifact needs a read-only Panel Actions credential' }
-          $dest = "$env:RUNNER_TEMP/paired-gui"
-          ./scripts/fetch-paired-gui.ps1 -RunId $env:GUI_RUN_ID -Destination $dest
-          "GUI_BUNDLE_DIR=$dest" >> $env:GITHUB_ENV
-
       - name: Test the adapter build configuration without the SDK
         shell: msys2 {0}
         env:
@@ -992,15 +891,11 @@ jobs:
           export PATH="$PATH:/c/Program Files/dotnet"
           # The same build time the other Windows configures pin: build_info_defs.h is generated per configure.
           export SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)"
-          gui_options=()
-          if [[ -n "${GUI_BUNDLE_DIR:-}" ]]; then
-            gui_options=(-DFETCH_GUI=OFF -DSUNSHINE_PREFER_LOCAL_GUI=OFF "-DGUI_DIR=$GUI_BUNDLE_DIR")
-          fi
           compiler=(-DSUNSHINE_PRECOMPILED_HEADERS=ON)
           if [[ "$TOOLCHAIN" == clang ]]; then
             compiler=(-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld -DSUNSHINE_PRECOMPILED_HEADERS=ON)
           fi
-          cmake -B build-adapter-config -G Ninja -S . "${gui_options[@]}" \
+          cmake -B build-adapter-config -G Ninja -S . \
             "${compiler[@]}" \
             -DBUILD_DOCS=OFF -DBUILD_TESTS=ON -DBUILD_TRAY_TESTS=ON -DBUILD_WEB_UI=OFF \
             -DSUNSHINE_RTX_HDR=OFF -DSUNSHINE_SIMULATE_ADAPTER_DEFINES=ON \
@@ -1074,13 +969,12 @@ jobs:
 
   build_win:
     name: Windows
-    needs: [changes, setup_release, cold_plan, panel_build, shard, setup_ui]
+    needs: [changes, setup_release, cold_plan, shard, setup_ui]
     # `shard` is skipped on the warm path, and a skipped dependency would skip this job too without the explicit status checks.
     # It also runs after a failed shard (a dead runner, a lost chunk): the caches that were uploaded are merged and this job compiles
     # what is missing, so a shard failure costs time instead of the run. A real compile error fails here as well; ci-gate decides.
-    # Explicit paired runs are the only allowed panel_build skip; every ordinary source build requires its successful artifact.
-    # `shard` is skipped on warm builds or paired runs, and may fail before this job recovers the missing compile objects.
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.build == 'true' && needs.setup_release.result == 'success' && needs.cold_plan.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.gui_run_id != '' && needs.panel_build.result == 'skipped') || needs.panel_build.result == 'success') && contains(fromJSON('["success","skipped","failure"]'), needs.shard.result) && contains(fromJSON('["success","skipped"]'), needs.setup_ui.result) }}
+    # `shard` is skipped on warm builds and may fail before this job recovers the missing compile objects.
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.build == 'true' && needs.setup_release.result == 'success' && needs.cold_plan.result == 'success' && contains(fromJSON('["success","skipped","failure"]'), needs.shard.result) && contains(fromJSON('["success","skipped"]'), needs.setup_ui.result) }}
     permissions:
       contents: read
       actions: write  # prune stale ccache entries after saving this run's
@@ -1266,40 +1160,6 @@ jobs:
             echo "::warning title=A compile shard failed::this job compiles the objects that no shard cache has"
           fi
 
-      # Use one verified input: the release pin (never "latest") or a manual
-      # artifact at the committed Panel gitlink. No release is required for the latter.
-      - name: Download pinned Panel artifact
-        if: github.event_name != 'workflow_dispatch' || inputs.gui_run_id == ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: pinned-panel-input
-          path: ${{ runner.temp }}/pinned-panel-input
-
-      - name: Verify pinned Panel artifact
-        if: github.event_name != 'workflow_dispatch' || inputs.gui_run_id == ''
-        shell: pwsh
-        env:
-          PANEL_VERSION: ${{ needs.changes.outputs.panel_version }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $dest = "$env:RUNNER_TEMP/pinned-panel-input"
-          python scripts/ci/verify-packaged-panel.py --directory $dest --version $env:PANEL_VERSION `
-            --run-id $env:GITHUB_RUN_ID --run-attempt $env:GITHUB_RUN_ATTEMPT
-          if ($LASTEXITCODE -ne 0) { throw "Panel artifact verification failed with exit code $LASTEXITCODE" }
-          "GUI_BUNDLE_DIR=$dest" >> $env:GITHUB_ENV
-
-      - name: Fetch paired GUI artifact
-        if: github.event_name == 'workflow_dispatch' && inputs.gui_run_id != ''
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.PANEL_READ_TOKEN }}
-          GUI_RUN_ID: ${{ inputs.gui_run_id }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          if (-not $env:GH_TOKEN) { throw 'Paired GUI artifact needs a read-only Panel Actions credential' }
-          $dest = "$env:RUNNER_TEMP/paired-gui"
-          ./scripts/fetch-paired-gui.ps1 -RunId $env:GUI_RUN_ID -Destination $dest
-          "GUI_BUNDLE_DIR=$dest" >> $env:GITHUB_ENV
 
       - name: Configure Windows
         id: configure_windows
@@ -1345,8 +1205,6 @@ jobs:
           # (string(TIMESTAMP) honours SOURCE_DATE_EPOCH; CMake documentation, command/string), and a header
           # whose bytes differ from the shards' invalidates every cache entry that reads it.
           export SOURCE_DATE_EPOCH="$(git log -1 --pretty=%ct)"
-          : "${GUI_BUNDLE_DIR:?A verified Panel bundle is required for the Windows build}"
-          gui_options=(-DFETCH_GUI=OFF -DSUNSHINE_PREFER_LOCAL_GUI=OFF "-DGUI_DIR=$GUI_BUNDLE_DIR")
           compiler=(-DSUNSHINE_PRECOMPILED_HEADERS=ON)
           if [[ "$TOOLCHAIN" == clang ]]; then
             compiler=(-DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld -DSUNSHINE_PRECOMPILED_HEADERS=ON)
@@ -1356,7 +1214,7 @@ jobs:
             -G Ninja \
             -S . \
             "${compiler[@]}" \
-            "${gui_options[@]}" \
+            -DSUNSHINE_PACKAGE_GUI_AGENT=OFF \
             -DBUILD_DOCS=OFF \
             -DSUNSHINE_RTX_HDR="$SUNSHINE_RTX_HDR" \
             -DBUILD_TESTS=ON \
@@ -1652,7 +1510,6 @@ jobs:
           RTX_VIDEO_ADAPTER_REQUIRED: ${{ github.repository == 'AlkaidLab/foundation-sunshine' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
           SYMBOLS_TAG: ${{ needs.setup_release.outputs.release_tag }}.杂鱼
           SYMBOLS_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-          PANEL_GUI_RUN_ID: ${{ inputs.gui_run_id }}
         run: |
           set -o pipefail
           mkdir -p artifacts
@@ -1743,18 +1600,17 @@ jobs:
           cmake -E chdir portable-check cmake -E tar xf ../cpack_artifacts/Sunshine.zip
           python3 ../tools/pe_symbols.py --check --recursive portable-check
           cmake -E tar tf ./cpack_artifacts/Sunshine.zip | tr '\\' '/' > portable-files.txt
-          # CMake does not build the WebUI in this job: the earlier, pinned npm
-          # build must still reach the archive alongside the verified GUI bundle.
-          for required in Sunshine/assets/web/index.html Sunshine/assets/gui/sunshine-gui.exe Sunshine/assets/gui/alkaidlab-plugin-stylus.dll Sunshine/licenses/foundation-panel/LICENSE; do
+          # CMake does not build the WebUI in this job: the earlier pinned npm
+          # build must still reach the portable Core archive.
+          if grep -Eiq '/(sunshine-gui\.exe|alkaidlab-plugin-stylus\.dll)$' portable-files.txt; then
+            echo 'Unexpected desktop Panel runtime in Core archive'; exit 1
+          fi
+          for required in Sunshine/assets/web/index.html Sunshine/tools/sunshine-tray.exe; do
             if ! grep -Fxq "$required" portable-files.txt; then
               echo "Portable archive is missing $required"
               exit 1
             fi
           done
-          # Compare the actual files in the portable ZIP against the verified input directory. This covers both the local
-          # same-run Panel artifact and the explicit paired GUI directory; packaging must not rewrite a GUI PE or DLL.
-          python3 ../scripts/ci/verify-packaged-panel.py --directory "$(cygpath -u "$GUI_BUNDLE_DIR")" \
-            --archive ./cpack_artifacts/Sunshine.zip --gui-run-id "${PANEL_GUI_RUN_ID:-}" || exit $?
           if [[ "$RTX_VIDEO_ADAPTER_BUILT" == "true" ]]; then
             grep -F "Sunshine/tools/hdr_enhanced/nvidia_rtx_video/foundation_rtx_video_adapter.dll" portable-files.txt
           fi
@@ -1870,7 +1726,7 @@ jobs:
           Expect $r 'error' $r.error ''; Expect $r 'warning' $r.warning 'user'; Expect $r 'safe' $r.safe $default
 
       # 体积门禁：安装器超过 scripts/ci/size-budget.json 的上限就失败，超过上限的 90% 打印警告。便携包、sunshine.exe、
-      # sunshine-gui.exe 只记录大小，写进 job summary，方便看趋势。上限由车主批准后才能改。
+      # sunshine-tray.exe 只记录大小，写进 job summary，方便看趋势。上限由车主批准后才能改。
       - name: Installer size budget
         if: needs.changes.outputs.package == 'true'
         shell: pwsh
@@ -1879,7 +1735,7 @@ jobs:
           python scripts/ci/check-size-budget.py --installer artifacts/sunshine-windows-installer.exe `
             --measure "便携包 sunshine-windows-portable.zip=artifacts/sunshine-windows-portable.zip" `
             --measure-zip "sunshine.exe（便携包内，解压后）=artifacts/sunshine-windows-portable.zip::Sunshine/sunshine.exe" `
-            --measure-zip "sunshine-gui.exe（便携包内，解压后）=artifacts/sunshine-windows-portable.zip::Sunshine/assets/gui/sunshine-gui.exe"
+            --measure-zip "sunshine-gui.exe（便携包内，解压后）=artifacts/sunshine-windows-portable.zip::Sunshine/tools/sunshine-tray.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Check unattended install and uninstall
@@ -1949,40 +1805,11 @@ jobs:
         shell: pwsh
         env:
           CORE_RELEASE_TAG: ${{ needs.setup_release.outputs.release_tag }}
-          GUI_RUN_ID: ${{ inputs.gui_run_id }}
           CORE_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $portable = @(Get-ChildItem -LiteralPath artifacts -Filter 'Sunshine.*.Portable-x64.zip' -File)
           if ($portable.Count -ne 1) { throw 'Expected exactly one Windows x64 portable archive' }
-          $source = Join-Path $env:GUI_BUNDLE_DIR 'panel-source.json'
-          $paired = Join-Path $env:GUI_BUNDLE_DIR 'paired-build.json'
-          if ($env:GUI_RUN_ID) {
-            if (-not (Test-Path -LiteralPath $paired -PathType Leaf)) { throw 'Missing paired GUI provenance' }
-            $panel = Get-Content -LiteralPath $paired -Raw | ConvertFrom-Json
-            $gitlink = git rev-parse 'HEAD:src_assets/common/sunshine-control-panel'
-            if ($panel.repository -cne 'LeiSureLyYrsc/foundation-panel-kanade' -or
-                [string]$panel.run_id -cne $env:GUI_RUN_ID -or $panel.commit -cne $gitlink) {
-              throw 'Paired GUI provenance does not match the selected run and committed Panel gitlink'
-            }
-            $panel_run = [long]$panel.run_id
-            $panel_attempt = [int]$panel.run_attempt
-          } else {
-            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw 'Missing locally built Panel source manifest' }
-            $panel = Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
-            $panel_run = [long]$panel.run_id
-            $panel_attempt = [int]$panel.run_attempt
-            if ($panel.repository -cne 'LeiSureLyYrsc/foundation-panel-kanade' -or
-                $panel_run -ne [long]$env:GITHUB_RUN_ID -or $panel_attempt -ne [int]$env:GITHUB_RUN_ATTEMPT -or
-                $panel.commit -cne (git rev-parse 'HEAD:src_assets/common/sunshine-control-panel').Trim()) {
-              throw 'Panel source manifest no longer matches this workflow run and committed gitlink'
-            }
-          }
-          $hashes = [ordered]@{}
-          foreach ($name in @('sunshine-gui.exe', 'alkaidlab-plugin-stylus.dll', 'WebView2Loader.dll')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $env:GUI_BUNDLE_DIR $name) -PathType Leaf)) { continue }
-            $hashes[$name] = (Get-FileHash -LiteralPath (Join-Path $env:GUI_BUNDLE_DIR $name) -Algorithm SHA256).Hash.ToLowerInvariant()
-          }
           $coreCommit = (git rev-parse HEAD).Trim()
           [ordered]@{
             workflow_run = [long]$env:GITHUB_RUN_ID
@@ -1993,18 +1820,7 @@ jobs:
             core_version = "$($env:CORE_RELEASE_TAG).杂鱼"
             webui_foundation_ui_commit = (Get-Content -LiteralPath scripts/ci/foundation-ui.sha -Raw).Trim()
             submodule_gitlinks = @(git ls-files --stage | Where-Object { $_ -like '160000 *' })
-            panel = [ordered]@{
-              repository = $panel.repository
-              commit = $panel.commit
-              version = $(if ($panel.version) { $panel.version } else { (Get-Item -LiteralPath (Join-Path $env:GUI_BUNDLE_DIR 'sunshine-gui.exe')).VersionInfo.ProductVersion })
-              run_id = $panel_run
-              run_attempt = $panel_attempt
-              files = $hashes
-            }
-            panel_workflow_run = $panel_run
-            panel_workflow_attempt = $panel_attempt
-            gui_version = (Get-Item -LiteralPath (Join-Path $env:GUI_BUNDLE_DIR 'sunshine-gui.exe')).VersionInfo.ProductVersion
-            panel_input_sha256 = $hashes
+            desktop_panel_bundled = $false
             portable_sha256 = (Get-FileHash -LiteralPath $portable[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             sidecar = 'not packaged; verify the separate REM-2 input before runtime validation'
           } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath artifacts/portable-build-inputs.json -Encoding utf8
@@ -2109,7 +1925,7 @@ jobs:
   ci-gate:
     name: CI gate
     if: always()
-    needs: [changes, docs-check, third-party-licenses, workflow-lint, webui, webui-docs, setup_release, vdd_smoke, mat_smoke, cold_plan, panel_build, shard, adapter_config, setup_ui, build_win, publish]
+    needs: [changes, docs-check, third-party-licenses, workflow-lint, webui, webui-docs, setup_release, vdd_smoke, mat_smoke, cold_plan, shard, adapter_config, setup_ui, build_win, publish]
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions: {}

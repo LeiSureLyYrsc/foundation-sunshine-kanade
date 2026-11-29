@@ -11,7 +11,6 @@ installer-ms-wait-for-exit-20261118 (WaitForExit(Int32)).
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Installer,
-    [string]$PanelInputDirectory,
     [string]$EvidenceDirectory = (Join-Path $env:TEMP 'installer-silent-evidence'),
     [ValidateRange(10, 300)][int]$TimeoutSeconds = 120
 )
@@ -53,7 +52,7 @@ function Assert-CleanMachine {
             throw "Existing service: $service. Use a disposable clean runner."
         }
     }
-    $running = @(Get-Process -Name sunshine, sunshine-gui, sunshinesvc, sunshine-plugin-mat-capture -ErrorAction SilentlyContinue)
+    $running = @(Get-Process -Name sunshine, sunshine-gui, sunshine-tray, sunshinesvc, sunshine-plugin-mat-capture -ErrorAction SilentlyContinue)
     if ($running.Count) { throw "Existing application processes: $($running.Id -join ',')." }
 }
 
@@ -227,13 +226,13 @@ function Stop-PathProcesses([string]$Path) {
 
 function Test-UpdateSafety {
     # The update that failed on a user's machine: the Control Panel's own updater ran the installer
-    # silently while a program of the folder still ran, the copy of sunshine-gui.exe failed, Setup
+    # silently while a program of the folder still ran, the copy of sunshine-tray.exe failed, Setup
     # rolled back, and the rollback removed the Web UI folder it had just created. Every case below
     # ends with the Web UI folder of the installation that was there before.
     $app = Join-Path $testRoot 'update safety'
-    $common = '/VERYSILENT /SUPPRESSMSGBOXES /SP- /NORESTART /LANG=english /TYPE=custom /COMPONENTS=application,assets,gui /TASKS= ' + "/DIR=`"$app`""
-    $kept = @('assets\web', 'sunshine.exe', 'tools\sunshinesvc.exe', 'scripts', 'assets\gui\sunshine-gui.exe')
-    $gui = Join-Path $app 'assets\gui\sunshine-gui.exe'
+    $common = '/VERYSILENT /SUPPRESSMSGBOXES /SP- /NORESTART /LANG=english /TYPE=custom /COMPONENTS=application,assets /TASKS= ' + "/DIR=`"$app`""
+    $kept = @('assets\web', 'sunshine.exe', 'tools\sunshinesvc.exe', 'tools\sunshine-tray.exe', 'scripts')
+    $tray = Join-Path $app 'tools\sunshine-tray.exe'
     $previous = Join-Path $app 'assets\web.previous'
     $supervisor = $null
     $lock = $null
@@ -246,14 +245,14 @@ function Test-UpdateSafety {
         Invoke-BoundedProcess -File $Installer -Arguments "$common /LOG=`"$(Join-Path $EvidenceDirectory 'update-fresh.log')`"" -Phase 'update-fresh'
         Stop-TestService 'update-fresh'
         # the service started the real Control Panel of this folder: it holds the file the next steps replace
-        Stop-PathProcesses $gui
+        Stop-PathProcesses $tray
         Start-Sleep -Seconds 1
         $before = Get-Manifest $app $kept
         if (-not (Test-Path -LiteralPath (Join-Path $app 'assets\web\index.html'))) { throw 'update-fresh: no Web UI folder to protect.' }
 
         # A. A program of the folder is running (what the updater of an older Control Panel leaves behind).
-        Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\ping.exe') -Destination $gui -Force
-        $stub = Start-Process -FilePath $gui -ArgumentList '-t', '127.0.0.1' -PassThru -WindowStyle Hidden
+        Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\ping.exe') -Destination $tray -Force
+        $stub = Start-Process -FilePath $tray -ArgumentList '-t', '127.0.0.1' -PassThru -WindowStyle Hidden
         Invoke-BoundedProcess -File $Installer -Arguments "$common /LOG=`"$(Join-Path $EvidenceDirectory 'update-running.log')`"" -Phase 'update-running-program'
         if (-not $stub.HasExited) { throw 'update-running-program: the program of the folder was not ended.' }
         Stop-TestService 'update-running-program'
@@ -273,15 +272,15 @@ function Test-UpdateSafety {
         # C. The program of the folder is started again as fast as it is ended (what the service does
         #    with the tray). The programs are moved aside once they are ended, so there is nothing
         #    to start, and the update goes through.
-        Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\ping.exe') -Destination $gui -Force
-        $guard = "while (`$true) { if (-not (Get-Process -Name 'sunshine-gui' -ErrorAction SilentlyContinue)) { Start-Process -FilePath '$gui' -ArgumentList '-t','127.0.0.1' -WindowStyle Hidden -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 700 }"
+        Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\ping.exe') -Destination $tray -Force
+        $guard = "while (`$true) { if (-not (Get-Process -Name 'sunshine-tray' -ErrorAction SilentlyContinue)) { Start-Process -FilePath '$tray' -ArgumentList '-t','127.0.0.1' -WindowStyle Hidden -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 700 }"
         $supervisor = Start-Process -FilePath (Get-Command pwsh).Source -ArgumentList '-NoProfile', '-Command', $guard -PassThru -WindowStyle Hidden
         Start-Sleep -Seconds 2
         Invoke-BoundedProcess -File $Installer -Arguments "$common /LOG=`"$(Join-Path $EvidenceDirectory 'update-respawn.log')`"" -Phase 'update-respawning-program'
         # the supervisor goes first: it starts the installed program as soon as the new one is in place
         $supervisor | Stop-Process -Force
         $supervisor = $null
-        Stop-PathProcesses $gui
+        Stop-PathProcesses $tray
         Stop-TestService 'update-respawning-program'
         Start-Sleep -Seconds 1
         Assert-SameManifest $before (Get-Manifest $app $kept) 'update-respawning-program' 'the installed files'
@@ -303,7 +302,7 @@ function Test-UpdateSafety {
         if (-not (Select-String -LiteralPath $failingLog -SimpleMatch 'the previous Web UI folder was put back' -Quiet)) { throw 'update-failing-copy: the log does not show the Web UI folder being put back.' }
         if (-not (Select-String -LiteralPath $failingLog -SimpleMatch 'SunshineService was started again' -Quiet)) { throw 'update-failing-copy: the log does not show SunshineService being started again.' }
         Stop-TestService 'update-failing-copy'
-        Stop-PathProcesses $gui
+        Stop-PathProcesses $tray
         Start-Sleep -Seconds 1
         Remove-Item -LiteralPath $blocker -Recurse -Force
         Move-Item -LiteralPath $blockerBackup -Destination $blocker -Force
@@ -329,7 +328,7 @@ function Test-UpdateSafety {
         if (-not (Select-String -LiteralPath $matLog -SimpleMatch 'the previous Web UI folder was put back' -Quiet)) { throw 'update-mat-capture-abort: the log does not show the Web UI folder being put back.' }
         if (-not (Select-String -LiteralPath $matLog -SimpleMatch 'SunshineService was started again' -Quiet)) { throw 'update-mat-capture-abort: the log does not show SunshineService being started again.' }
         Stop-TestService 'update-mat-capture-abort'
-        Stop-PathProcesses $gui
+        Stop-PathProcesses $tray
         Start-Sleep -Seconds 1
         if ($matCaptureHadOriginal) {
             Move-Item -LiteralPath $matCaptureBackup -Destination $matCapture -Force
@@ -372,7 +371,7 @@ function Test-UpdateSafety {
         if ($matCaptureHadOriginal -and (Test-Path -LiteralPath $matCaptureBackup)) {
             Move-Item -LiteralPath $matCaptureBackup -Destination $matCapture -Force -ErrorAction SilentlyContinue
         }
-        Stop-PathProcesses $gui
+        Stop-PathProcesses $tray
     }
 }
 
@@ -385,25 +384,15 @@ try {
         $app = Join-Path $testRoot $mode
         $installLog = Join-Path $EvidenceDirectory "$mode-install.log"
         $uninstallLog = Join-Path $EvidenceDirectory "$mode-uninstall.log"
-        $arguments = "/$mode /SP- /NORESTART /LANG=english /TYPE=custom /COMPONENTS=application,assets,gui /TASKS= /DIR=`"$app`" /LOG=`"$installLog`""
+        $arguments = "/$mode /SP- /NORESTART /LANG=english /TYPE=custom /COMPONENTS=application,assets /TASKS= /DIR=`"$app`" /LOG=`"$installLog`""
         Invoke-BoundedProcess -File $Installer -Arguments $arguments -Phase "$mode-install"
-        $binaries = @('sunshine.exe', 'tools\sunshinesvc.exe', 'assets\web\index.html', 'assets\gui\sunshine-gui.exe', 'assets\gui\alkaidlab-plugin-stylus.dll', 'licenses\foundation-panel\LICENSE', 'unins000.exe')
+        $binaries = @('sunshine.exe', 'tools\sunshinesvc.exe', 'tools\sunshine-tray.exe', 'assets\web\index.html', 'unins000.exe')
         foreach ($file in $binaries) {
             if (-not (Test-Path -LiteralPath (Join-Path $app $file) -PathType Leaf)) {
                 throw "$mode did not install $file."
             }
         }
-        if ($PSBoundParameters.ContainsKey('PanelInputDirectory')) {
-            if (-not $PanelInputDirectory) { throw 'No verified GUI input directory was provided by CI.' }
-            foreach ($name in 'sunshine-gui.exe','alkaidlab-plugin-stylus.dll','WebView2Loader.dll') {
-                $expected = Join-Path $PanelInputDirectory $name
-                $installed = Join-Path $app "assets\gui\$name"
-                if ($name -eq 'WebView2Loader.dll' -and !(Test-Path -LiteralPath $expected) -and !(Test-Path -LiteralPath $installed)) { continue }
-                if ((Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath $expected -Algorithm SHA256).Hash) {
-                    throw "$mode installed a different Panel file: $name"
-                }
-            }
-        }
+        if (Test-Path -LiteralPath (Join-Path $app "assets\gui\sunshine-gui.exe")) { throw "Desktop Panel unexpectedly installed" }
         $registered = Get-ItemPropertyValue -LiteralPath "HKLM:\$installKey" -Name InstallDir
         if ($registered.TrimEnd('\') -ine $app.TrimEnd('\')) { throw "Unexpected registered directory: $registered" }
         if (-not (Test-Path -LiteralPath "HKLM:\$uninstallRoot\$appKey")) { throw 'Missing uninstall registration.' }

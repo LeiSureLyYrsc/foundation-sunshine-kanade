@@ -47,8 +47,8 @@ export const KANADE_ONLINE_REFRESH_MS = 30_000
 
 /** The rows of the panel, in reading order; a tray port draws the same ones. */
 export const KANADE_ONLINE_ROW_IDS = Object.freeze(['component', 'registration', 'control', 'pending', 'transport', 'connection', 'pairing', 'streaming'])
-/** The intents the panel can emit; a tray port wires the same names to its own handlers. */
-export const KANADE_ONLINE_ACTION_IDS = Object.freeze(['refresh', 'companion', 'user_center', 'native_pin'])
+/** The host-only intents the panel can emit; account sign-in belongs to the page, not this status-only component. */
+export const KANADE_ONLINE_ACTION_IDS = Object.freeze(['refresh', 'native_pin'])
 
 const COMPONENT_LEVELS = new Set(['available', 'disabled', 'missing', 'incompatible', 'unavailable'])
 const REGISTRATION_LEVELS = new Set(['registered', 'unregistered'])
@@ -194,44 +194,17 @@ export function kanadeOnlineRows(state) {
 }
 
 /**
- * Why an entry is not usable, as one reason code per entry. The distinctions are the point: a host with no online mode at
- * all, a host whose answer cannot be read, an answer that has aged out, a component that is installed but disabled, and a
- * program this product has no trusted way to open are five different situations and read as five.
- */
-function blockedReason(state) {
-  const presence = state?.presence
-  if (presence === 'unsupported') return 'unsupported_host'
-  if (presence === 'unavailable') return 'state_unreadable'
-  if (presence === 'stale') return 'state_stale'
-  const component = state?.data?.component
-  if (component && component !== 'available' && component !== 'unknown') return 'component_unavailable'
-  const control = state?.data?.control
-  if (control === 'offline' || control === 'unreachable') return 'control_offline'
-  return ''
-}
-
-/**
- * What the panel offers. Refresh always works, because the state it re-reads is the one thing this panel can do alone. The
- * companion and the User Center are separate programs: their entries are enabled only when the shell passes a trusted
- * handler, and otherwise say why they cannot be pressed. The native PIN stays enabled whatever the online state is.
+ * What the host status panel offers. Account sign-in is not a host action and is rendered from persisted config elsewhere.
+ * Refresh always works; the native PIN stays enabled whatever the online state is.
  *
  * @param {object} [options]
  * @param {object|null} [options.state] what readKanadeOnlineState (or expireKanadeOnlineState) returned
  * @param {boolean} [options.busy] a read is in flight
- * @param {{companion?: Function, userCenter?: Function}} [options.handlers] what the shell can actually open
+ * @param {object} [options.handlers] host-provided trusted actions
  */
 export function kanadeOnlineActions(options = {}) {
-  const handlers = options.handlers || {}
-  const blocked = blockedReason(options.state)
-  const program = (name) => {
-    if (blocked) return { enabled: false, reason: blocked }
-    if (typeof handlers[name] !== 'function') return { enabled: false, reason: 'no_handler' }
-    return { enabled: true, reason: '' }
-  }
   return [
     { id: 'refresh', enabled: options.busy !== true, reason: options.busy === true ? 'busy' : '' },
-    { id: 'companion', ...program('companion') },
-    { id: 'user_center', ...program('userCenter') },
     { id: 'native_pin', enabled: true, reason: '' },
   ]
 }
@@ -241,9 +214,35 @@ export function kanadeOnlineActions(options = {}) {
 const EN = {
   panel: {
     title: 'Online mode',
-    /** The second line of the row in the list and in the compact navigation: what this page is about, in a few words. */
-    subtitle: 'Cloud approval, native PIN',
+    /** The second line of the row in the compact navigation: identity and sign-in are not the same. */
+    subtitle: 'Service settings, separate account',
     description: 'Kanade authorization does not replace the native Sunshine PIN.',
+  },
+  sidebar: { label: 'Online mode' },
+  settings: {
+    title: 'Kanade service',
+    description: 'Configure the online service used by this Core. The service account signs in on Kanade; this local Core account stays separate. To connect the companion, run python -m kanade.companion --foundation-config sunshine.conf (replace with the path to your Sunshine config).',
+    saved: 'Saved settings',
+    savedMode: 'Saved mode',
+    mode: 'Online mode',
+    enabled: 'Enabled',
+    disabled: 'Disabled',
+    serviceUrl: 'Service HTTPS origin',
+    serviceUrlHint: 'Enter an origin only, such as https://kanade.example:8443. Do not add a path or trailing slash.',
+    save: 'Save settings',
+    saving: 'Saving…',
+    savedNotice: 'Kanade settings saved.',
+    login: 'Open Kanade account',
+    noLogin: 'Save a valid service address to enable account sign-in.',
+    runtimeTitle: 'Runtime status',
+    companion: 'Kanade companion',
+    companionUnknown: 'Not reported by Core',
+    companionHint: 'The companion runs separately. This panel does not treat a saved address, account login, or online control-plane status as proof that it is running.',
+    loadFailed: 'Could not read the saved settings from Core.',
+    unsupported: 'This Core does not support Kanade settings. Nothing was saved.',
+    saveFailed: 'Kanade settings could not be saved. Nothing was changed.',
+    invalidUrl: 'Enter a valid HTTPS origin only: no path, credentials, query, fragment, whitespace, or percent escapes.',
+    urlRequired: 'Enter a service address before enabling online mode.',
   },
   presence: {
     supported: 'The host reports an online state.',
@@ -278,22 +277,14 @@ const EN = {
   streaming: { active: 'Streaming now', idle: 'Not streaming', unknown: 'Not reported' },
   action: {
     refresh: 'Refresh',
-    companion: 'Open companion',
-    user_center: 'Open User Center',
     native_pin: 'Enter native PIN',
   },
   action_reason: {
     busy: 'Reading the state from the host.',
-    no_handler: 'This host offers no trusted way to open it yet.',
-    unsupported_host: 'The host has no online mode to open.',
-    state_unreadable: 'The online state cannot be read right now.',
-    state_stale: 'The online state has aged out; refresh to read it again.',
-    component_unavailable: 'The Kanade component is not usable on this host.',
-    control_offline: 'The control plane is not reachable.',
   },
   note: {
     per_connection: 'The Kanade connection, native pairing and streaming above describe this connection only; they are not taken from the host’s client list or its running sessions.',
-    scope: 'Cloud requests are approved in the Kanade companion; the native PIN is entered in Foundation. This panel only shows status.',
+    scope: 'Kanade account login is separate from the local Core account. Cloud approval and the native Sunshine PIN are different steps.',
     absence: 'You can still use the native PIN and connect over your local network.',
   },
 }
@@ -301,9 +292,35 @@ const EN = {
 const ZH = {
   panel: {
     title: '在线模式',
-    /** The second line of the row in the list and in the compact navigation: what this page is about, in a few words. */
-    subtitle: '云端批准、原生 PIN',
+    /** The second line of the row in the compact navigation: identity and sign-in are not the same. */
+    subtitle: '服务设置、账号独立',
     description: 'Kanade 授权不能代替 Sunshine 原生 PIN。',
+  },
+  sidebar: { label: '在线模式' },
+  settings: {
+    title: 'Kanade 在线服务',
+    description: '配置此 Core 使用的在线服务。服务账号在 Kanade 登录；它与本机 Core 账号相互独立。运行 python -m kanade.companion --foundation-config sunshine.conf（替换为 Sunshine 配置文件路径）可连接伴随程序。',
+    saved: '已保存的设置',
+    savedMode: '已保存的模式',
+    mode: '在线模式',
+    enabled: '已启用',
+    disabled: '已关闭',
+    serviceUrl: '服务 HTTPS 地址',
+    serviceUrlHint: '只填写站点来源，例如 https://kanade.example:8443；不要填写路径或末尾斜杠。',
+    save: '保存设置',
+    saving: '正在保存…',
+    savedNotice: 'Kanade 设置已保存。',
+    login: '打开 Kanade 账号登录',
+    noLogin: '保存有效的服务地址后，才能打开账号登录。',
+    runtimeTitle: '运行状态',
+    companion: 'Kanade 伴随程序',
+    companionUnknown: 'Core 未报告',
+    companionHint: '伴随程序单独运行。此面板不会把已保存的地址、账号登录或在线控制面状态当作它正在运行的证明。',
+    loadFailed: '无法从 Core 读取已保存的设置。',
+    unsupported: '此版本的 Core 不支持 Kanade 设置；没有保存任何内容。',
+    saveFailed: 'Kanade 设置保存失败；没有更改配置。',
+    invalidUrl: '请输入有效的 HTTPS 来源地址；不可包含路径、账号密码、查询参数、片段、空白或百分号转义。',
+    urlRequired: '启用在线模式前，请先填写服务地址。',
   },
   presence: {
     supported: '主机报告了在线状态。',
@@ -338,22 +355,14 @@ const ZH = {
   streaming: { active: '正在串流', idle: '没有串流', unknown: '主机未报告' },
   action: {
     refresh: '刷新',
-    companion: '打开 companion',
-    user_center: '打开 User Center',
     native_pin: '输入原生 PIN',
   },
   action_reason: {
     busy: '正在从主机读取状态。',
-    no_handler: '这台主机还没有提供可信的打开方式。',
-    unsupported_host: '主机没有可打开的在线模式。',
-    state_unreadable: '暂时读不到在线状态。',
-    state_stale: '在线状态已过期，刷新可重新读取。',
-    component_unavailable: 'Kanade 组件在这台主机上不可用。',
-    control_offline: '控制面不可达。',
   },
   note: {
     per_connection: '上面的 Kanade 连接、原生配对和串流只描述这一个连接，不取自主机的客户端列表或正在运行的会话。',
-    scope: '云端申请在 Kanade 伴随程序里批准，原生 PIN 在 Foundation 里输入。此面板只显示状态。',
+    scope: 'Kanade 服务账号与本机 Core 账号相互独立。云端授权和 Sunshine 原生 PIN 配对也是不同步骤。',
     absence: '你仍可使用原生 PIN，在局域网内连接。',
   },
 }

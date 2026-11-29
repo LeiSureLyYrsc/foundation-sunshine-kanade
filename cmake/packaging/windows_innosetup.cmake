@@ -91,6 +91,9 @@ add_custom_target(innosetup
 
 # Make sure sunshine is built before creating the installer
 add_dependencies(innosetup sunshine)
+if(TARGET sunshine-tray)
+    add_dependencies(innosetup sunshine-tray)
+endif()
 add_dependencies(innosetup sunshine-installer-shell)
 if(TARGET web-ui)
     add_dependencies(innosetup web-ui)
@@ -105,6 +108,9 @@ add_custom_target(innosetup-staging
     VERBATIM
 )
 add_dependencies(innosetup-staging sunshine)
+if(TARGET sunshine-tray)
+    add_dependencies(innosetup-staging sunshine-tray)
+endif()
 if(TARGET web-ui)
     add_dependencies(innosetup-staging web-ui)
 endif()

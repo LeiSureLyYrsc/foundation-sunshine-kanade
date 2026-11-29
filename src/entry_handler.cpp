@@ -38,16 +38,14 @@ using namespace std::literals;
 
 void
 launch_ui() {
-  std::string url = "https://" + net::get_web_ui_host() + ':' +
-                    std::to_string(net::map_port(confighttp::PORT_HTTPS));
-  platf::open_url(url);
+  launch_ui_with_path({});
 }
 
 void
 launch_ui_with_path(std::string path) {
   std::string url = "https://" + net::get_web_ui_host() + ':' +
                     std::to_string(net::map_port(confighttp::PORT_HTTPS)) + path;
-  platf::open_url(url);
+  platf::open_url_in_browser(url);
 }
 
 namespace args {

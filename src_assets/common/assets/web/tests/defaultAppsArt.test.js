@@ -15,7 +15,6 @@ const locate = (name) => (existsSync(new URL(name, windowsAssets)) ? new URL(nam
 
 const EXPECT = {
   desktop: { hero: 'desktop-hero.png', en: 'Desktop', zh: '桌面' },
-  'big-screen': { hero: 'bigscreen-hero.png', en: 'Big Screen', zh: '大屏' },
   steam: { hero: 'steam-hero.png', en: 'Steam Big Picture', zh: 'Steam Big Picture 模式' },
   xbox: { hero: 'box-hero.png', en: 'Xbox Game', zh: 'Xbox 游戏' },
 }
@@ -23,6 +22,8 @@ const EXPECT = {
 for (const [file, lang] of [['apps.json', 'en'], ['apps.zh.json', 'zh']]) {
   test(`${file}: every default entry is marked, ships a landscape cover, and is named in its language`, () => {
     const apps = read(file).apps
+    // A Core-only install must not offer a launcher that points to the optional desktop panel.
+    assert.doesNotMatch(JSON.stringify(apps), /sunshine-gui\.exe/i)
     assert.deepEqual(apps.map((app) => app['default-id']).sort(), Object.keys(EXPECT).sort())
     for (const app of apps) {
       const want = EXPECT[app['default-id']]

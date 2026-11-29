@@ -111,14 +111,14 @@ namespace platf {
   windows_version();
 
   /**
-   * @brief Launch the bundled GUI user agent in hidden mode.
+   * @brief Launch the configured tray agent in the current interactive user session.
    * @return An error code when the agent cannot be started.
    */
   std::error_code
   launch_gui_agent();
 
   /**
-   * @brief Start the bundled GUI agent and return a process handle.
+   * @brief Start the configured tray agent and return a process handle.
    * @param ec Set when the agent cannot be started. Cleared on success.
    * @return A handle with SYNCHRONIZE and PROCESS_QUERY_LIMITED_INFORMATION,
    *         or nullptr. The caller owns the handle. The process is not killed
@@ -128,7 +128,7 @@ namespace platf {
   launch_gui_agent_process(std::error_code &ec);
 
   /**
-   * @brief Watch the bundled GUI agent and start it again when it disappears
+   * @brief Watch the configured tray agent and start it again when it disappears
    *        without a deliberate menu quit. Used when Core is not the service.
    */
   void

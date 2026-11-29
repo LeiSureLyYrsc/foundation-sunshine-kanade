@@ -45,6 +45,7 @@
 #include "misc.h"
 
 #include "src/config.h"
+#include "src/confighttp.h"
 #include "src/entry_handler.h"
 #include "src/globals.h"
 #include "src/logging.h"
@@ -1423,8 +1424,13 @@ namespace platf {
     executable.resize(executable_length);
 
     const boost::filesystem::path sunshine_path { executable };
+#if defined(SUNSHINE_ENABLE_GUI_AGENT) && SUNSHINE_ENABLE_GUI_AGENT
     const auto gui_dir = sunshine_path.parent_path() / L"assets" / L"gui";
     const auto gui_path = gui_dir / L"sunshine-gui.exe";
+#else
+    const auto gui_dir = sunshine_path.parent_path() / L"tools";
+    const auto gui_path = gui_dir / L"sunshine-tray.exe";
+#endif
     const auto attributes = GetFileAttributesW(gui_path.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES) {
       ec = { static_cast<int>(GetLastError()), std::system_category() };
@@ -1437,7 +1443,12 @@ namespace platf {
 
     auto environment = boost::this_process::environment();
     auto working_dir = gui_dir;
-    const auto command = "\"" + to_utf8(gui_path.wstring()) + "\" --hidden";
+    auto command = "\"" + to_utf8(gui_path.wstring()) + "\"";
+#if defined(SUNSHINE_ENABLE_GUI_AGENT) && SUNSHINE_ENABLE_GUI_AGENT
+    command += " --hidden";
+#else
+    command += " --webui-port=" + std::to_string(config::sunshine.port + confighttp::PORT_HTTPS);
+#endif
     auto child = run_command(false, false, command, working_dir, environment, nullptr, ec, nullptr);
     if (ec) {
       return nullptr;
@@ -1472,21 +1483,7 @@ namespace platf {
    */
   void
   open_url(const std::string &url) {
-    const std::string cmd_path = "assets/gui/sunshine-gui.exe";
-    const std::string cmd_args = "--url=" + url;
-
-    boost::process::v1::environment _env = boost::this_process::environment();
-    auto working_dir = boost::filesystem::path();
-    std::error_code ec;
-
-    auto child = run_command(false, false, cmd_path + " " + cmd_args, working_dir, _env, nullptr, ec, nullptr);
-    if (ec) {
-      BOOST_LOG(warning) << "Couldn't open url ["sv << url << "]: System: "sv << ec.message();
-    }
-    else {
-      BOOST_LOG(debug) << "Opened url ["sv << url << "]"sv;
-      child.detach();
-    }
+    open_url_in_browser(url);
   }
 
   /**

@@ -69,7 +69,7 @@ function Get-FolderProcesses {
   Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
     if (-not $_.ExecutablePath -or -not (Test-InRoot $_.ExecutablePath)) { return $false }
     # The installer's own copies wait in updates\; what started this script is left alone, except
-    # the installed Control Panel when it is the updater that started the installer: it holds
+    # the installed optional Panel when it is the updater that started the installer: it holds
     # sunshine-gui.exe, the file that has to be replaced.
     if ([IO.Path]::GetFullPath($_.ExecutablePath).StartsWith($staging, [StringComparison]::OrdinalIgnoreCase)) { return $false }
     if ($own.Contains([int] $_.ProcessId)) {
@@ -116,7 +116,7 @@ function Get-HeldFiles {
 # The programs that are started by something else (the service starts the host and the tray, the
 # host starts the tray). Renamed, they cannot be started, whatever tries; Setup puts the new ones in
 # their place and deletes these, or, when it does not finish, puts these back.
-$parkTargets = @('sunshine.exe', 'tools\sunshinesvc.exe', 'assets\gui\sunshine-gui.exe')
+$parkTargets = @('sunshine.exe', 'tools\sunshinesvc.exe', 'tools\sunshine-tray.exe', 'assets\gui\sunshine-gui.exe')
 
 function Move-ImagesAside {
   $failed = New-Object System.Collections.Generic.List[string]

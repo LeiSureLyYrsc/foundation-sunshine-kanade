@@ -24,6 +24,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <filesystem>
 
 // clang-format off
 #include <windows.h>
@@ -63,7 +64,7 @@ namespace {
   }
 
   std::wstring
-  installed_gui_path() {
+  installed_tray_agent_path() {
     std::wstring executable(32768, L'\0');
     const auto length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
     if (length == 0 || length >= executable.size()) {
@@ -74,13 +75,18 @@ namespace {
     if (slash == std::wstring::npos) {
       return {};
     }
-    return executable.substr(0, slash) + L"\\assets\\gui\\sunshine-gui.exe";
+    const auto install_directory = executable.substr(0, slash);
+#if defined(SUNSHINE_ENABLE_GUI_AGENT) && SUNSHINE_ENABLE_GUI_AGENT
+    return install_directory + L"\\assets\\gui\\sunshine-gui.exe";
+#else
+    return install_directory + L"\\tools\\sunshine-tray.exe";
+#endif
   }
 
   agent_process_t
   find_running_agent(DWORD exclude_process_id) {
     agent_process_t found;
-    const auto gui_path = installed_gui_path();
+    const auto gui_path = installed_tray_agent_path();
     if (gui_path.empty()) {
       return found;
     }
@@ -102,7 +108,8 @@ namespace {
     }
 
     while (true) {
-      const bool named = _wcsicmp(entry.szExeFile, L"sunshine-gui.exe") == 0;
+      const auto expected_name = std::filesystem::path(gui_path).filename().wstring();
+      const bool named = _wcsicmp(entry.szExeFile, expected_name.c_str()) == 0;
       DWORD candidate_session = 0;
       if (named && entry.th32ProcessID != exclude_process_id &&
           ProcessIdToSessionId(entry.th32ProcessID, &candidate_session) && candidate_session == session_id) {

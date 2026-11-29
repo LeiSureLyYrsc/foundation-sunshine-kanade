@@ -80,6 +80,10 @@
     "method": "POST"
   },
   {
+    "pattern": "^/api/config/kanade$",
+    "method": "POST"
+  },
+  {
     "pattern": "^/api/gamepad/config$",
     "method": "GET"
   },

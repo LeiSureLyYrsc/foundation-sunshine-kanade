@@ -3,7 +3,9 @@
  * @brief Definitions for the configuration of Sunshine.
  */
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -33,14 +35,25 @@
 #include "rtsp.h"
 #include "streaming/bitrate.h"
 #include "utility.h"
+#include "uuid.h"
 
 #include "display_device/parsed_config.h"
 #include "doctor/doctor.h"
 #include "platform/common.h"
 
 #ifdef _WIN32
+  #include <aclapi.h>
+  #include <windows.h>
   #include "platform/windows/misc.h"
   #include <shellapi.h>
+#else
+  #include <cerrno>
+  #include <fcntl.h>
+  #include <sys/stat.h>
+  #include <unistd.h>
+  #ifdef __linux__
+    #include <sys/xattr.h>
+  #endif
 #endif
 
 #ifndef __APPLE__
@@ -60,6 +73,7 @@ namespace config {
 
   namespace {
     std::mutex generated_cover_style_mutex;
+    std::mutex kanade_config_mutex;
     std::optional<std::string> generated_cover_style_live;  ///< set when the configuration is saved; unset until then (the startup value is nvhttp.generated_cover_style)
 
     /// The value of a style key as the configuration file writes it: without the spaces around it ("glass # note" reads "glass ").
@@ -613,6 +627,8 @@ namespace config {
     "https://raw.githubusercontent.com/AlkaidLab/sunshine-client-fingerprint-rules/main/stable.json",
     {},  // client_fingerprint_rules_certificate (empty uses the pinned built-in certificate)
     24,  // client_fingerprint_rules_refresh_hours
+    false,  // kanade_enabled: configuration is not online status
+    {},  // kanade_service_url
   };
 
   input_t input {
@@ -841,6 +857,467 @@ namespace config {
     }
 
     return vars;
+  }
+
+  bool
+  is_valid_kanade_service_url(std::string_view value) {
+    // Keep this as a strict serialized origin, not a general-purpose URL.
+    if (value.empty() || value.size() > 2048 || std::any_of(value.begin(), value.end(), [](unsigned char ch) {
+          return ch <= 0x20 || ch == 0x7f;
+        })) return false;
+    if (value.size() < 8 || value.substr(0, 8) != "https://") return false;
+    const auto authority = value.substr(8);
+    if (authority.empty() || authority.find_first_of("/?#@%") != std::string_view::npos) return false;
+    if (std::any_of(authority.begin(), authority.end(), [](unsigned char ch) { return ch > 0x7e; })) return false;
+    if (authority.find('\\') != std::string_view::npos) return false;
+    std::string_view host;
+    std::string_view port;
+    if (authority.front() == '[') {
+      const auto bracket = authority.find(']');
+      if (bracket == std::string_view::npos || bracket <= 1) return false;
+      host = authority.substr(1, bracket - 1);
+      const auto suffix = authority.substr(bracket + 1);
+      if (!suffix.empty()) {
+        if (suffix.front() != ':' || suffix.size() == 1) return false;
+        port = suffix.substr(1);
+      }
+      // Bracketed literals are accepted only when they parse as IPv6.
+      boost::system::error_code address_error;
+      boost::asio::ip::make_address_v6(std::string { host }, address_error);
+      if (address_error) return false;
+    }
+    else {
+      const auto colon = authority.find(':');
+      if (colon != std::string_view::npos && authority.find(':', colon + 1) != std::string_view::npos) return false;
+      host = authority.substr(0, colon);
+      if (colon != std::string_view::npos) port = authority.substr(colon + 1);
+      if (host.empty() || host.size() > 253 || std::any_of(host.begin(), host.end(), [](unsigned char ch) {
+            return !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-');
+          })) return false;
+      if (host.front() == '.' || host.back() == '.' || host.front() == '-' || host.back() == '-') return false;
+      // Numeric final labels can be reinterpreted by WHATWG URL parsers as
+      // IPv4 (including legacy octal, hex, and single-integer forms). Permit
+      // only canonical dotted-decimal IPv4 in that case.
+      const auto last_dot = host.rfind('.');
+      const auto final_label = host.substr(last_dot == std::string_view::npos ? 0 : last_dot + 1);
+      const bool ipv4_spelling = std::all_of(host.begin(), host.end(), [](unsigned char ch) { return (ch >= '0' && ch <= '9') || ch == '.'; });
+      if (ipv4_spelling) {
+        const auto ipv4 = std::string { host };
+        if (std::count(ipv4.begin(), ipv4.end(), '.') != 3) return false;
+        std::size_t octet_begin = 0;
+        while (octet_begin < host.size()) {
+          const auto octet_end = host.find('.', octet_begin);
+          const auto end = octet_end == std::string_view::npos ? host.size() : octet_end;
+          const auto octet = host.substr(octet_begin, end - octet_begin);
+          if (octet.empty() || octet.size() > 3 || (octet.size() > 1 && octet.front() == '0')) return false;
+          unsigned int numeric = 0;
+          const auto [parsed, error] = std::from_chars(octet.data(), octet.data() + octet.size(), numeric);
+          if (error != std::errc {} || parsed != octet.data() + octet.size() || numeric > 255) return false;
+          octet_begin = end + 1;
+        }
+        if (boost::asio::ip::make_address_v4(ipv4).to_string() != ipv4) return false;
+      }
+      else {
+        if (!final_label.empty() && final_label.front() >= '0' && final_label.front() <= '9') return false;
+        std::size_t label_begin = 0;
+        while (label_begin < host.size()) {
+          const auto label_end = host.find('.', label_begin);
+          const auto end = label_end == std::string_view::npos ? host.size() : label_end;
+          const auto label = host.substr(label_begin, end - label_begin);
+          if (label.empty() || label.size() > 63 || label.front() == '-' || label.back() == '-') return false;
+          label_begin = end + 1;
+        }
+      }
+    }
+
+    if (!port.empty()) {
+      if (!std::all_of(port.begin(), port.end(), [](unsigned char ch) { return ch >= '0' && ch <= '9'; })) return false;
+      unsigned int parsed = 0;
+      const auto [end, error] = std::from_chars(port.data(), port.data() + port.size(), parsed);
+      if (error != std::errc {} || end != port.data() + port.size() || parsed == 0 || parsed > 65535) return false;
+    }
+    else if (authority.back() == ':') {
+      return false;
+    }
+    return !host.empty();
+  }
+
+  namespace {
+    bool
+    config_file_target_is_safe(const fs::path &path) {
+      if (path.empty() || !path.has_filename()) return false;
+      std::error_code error;
+      const auto status = fs::symlink_status(path, error);
+      if (error || !fs::exists(status)) return false;
+      if (!fs::is_regular_file(status) || fs::hard_link_count(path, error) != 1 || error) return false;
+#ifdef _WIN32
+      const auto attributes = GetFileAttributesW(path.c_str());
+      if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+      const auto file = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+      if (file == INVALID_HANDLE_VALUE) return false;
+      BY_HANDLE_FILE_INFORMATION information {};
+      const bool safe = GetFileInformationByHandle(file, &information) && information.nNumberOfLinks == 1 &&
+                        !(information.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY));
+      CloseHandle(file);
+      if (!safe) return false;
+#endif
+      return true;
+    }
+
+    bool
+    write_config_atomic(const fs::path &path, std::string_view contents) {
+      if (!config_file_target_is_safe(path)) return false;
+      auto temporary = path;
+      temporary += ".tmp-kanade-" + uuid_util::uuid_value_t::generate().string();
+      const auto remove_temporary = [&] {
+        std::error_code ignored;
+        fs::remove(temporary, ignored);
+      };
+#ifdef _WIN32
+      PSECURITY_DESCRIPTOR descriptor = nullptr;
+      PACL dacl = nullptr;
+      PSID owner = nullptr;
+      PSID group = nullptr;
+      if (fs::exists(path)) {
+        auto filename = path.native();
+        const auto status = GetNamedSecurityInfoW(filename.data(), SE_FILE_OBJECT,
+          OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+          &owner, &group, &dacl, nullptr, &descriptor);
+        if (status != ERROR_SUCCESS) return false;
+        BOOL dacl_present = FALSE;
+        BOOL dacl_defaulted = FALSE;
+        PACL descriptor_dacl = nullptr;
+        if (!owner || !GetSecurityDescriptorDacl(descriptor, &dacl_present, &descriptor_dacl, &dacl_defaulted) ||
+            !dacl_present || !descriptor_dacl || !dacl) return false;
+      }
+      const auto free_descriptor = util::fail_guard([&] { if (descriptor) LocalFree(descriptor); });
+      // Do not write the existing configuration into a temp with the broad
+      // inherited directory ACL. For an existing target, create the temp with
+      // the target security descriptor before writing any bytes, then keep it
+      // through commit. A fresh missing target uses the configured directory
+      // ACL. The temp grants delete sharing because the path-based replacement
+      // below renames it while the validated handle remains open.
+      SECURITY_ATTRIBUTES security { sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE };
+      const auto file = CreateFileW(temporary.c_str(), GENERIC_WRITE | WRITE_DAC | WRITE_OWNER,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        descriptor ? &security : nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+      if (file == INVALID_HANDLE_VALUE) return false;
+      bool write_ok = !descriptor || SetSecurityInfo(file, SE_FILE_OBJECT,
+        OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+        owner, group, dacl, nullptr) == ERROR_SUCCESS;
+      write_ok = write_ok && contents.size() <= MAXDWORD;
+      DWORD written = 0;
+      if (write_ok && !contents.empty()) {
+        write_ok = WriteFile(file, contents.data(), static_cast<DWORD>(contents.size()), &written, nullptr) != FALSE && written == contents.size();
+      }
+      if (write_ok) write_ok = FlushFileBuffers(file) != FALSE;
+      if (!write_ok) {
+        CloseHandle(file);
+        remove_temporary();
+        return false;
+      }
+      if (!CloseHandle(file)) {
+        remove_temporary();
+        return false;
+      }
+      // The open handle includes FILE_SHARE_DELETE, so the path-based atomic
+      // replace is permitted. Flush and close must both succeed before commit;
+      // no failure is reported after a successful replacement.
+      if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        remove_temporary();
+        return false;
+      }
+      return true;
+#else
+      struct stat original_status {};
+#ifdef __linux__
+      std::vector<char> original_access_acl;
+      std::vector<char> original_selinux_context;
+#endif
+      std::error_code status_error;
+      const auto original_kind = fs::symlink_status(path, status_error);
+      const bool had_original = !status_error && fs::exists(original_kind);
+      if (status_error && status_error != std::errc::no_such_file_or_directory) return false;
+      if (had_original && (!fs::is_regular_file(original_kind) || fs::hard_link_count(path, status_error) != 1 || status_error)) return false;
+      if (!had_original) return false;
+      if (had_original && (::stat(path.c_str(), &original_status) != 0)) return false;
+#ifdef __linux__
+      if (had_original) {
+        const auto attributes_size = ::listxattr(path.c_str(), nullptr, 0);
+        if (attributes_size >= 0) {
+          std::vector<char> names(static_cast<std::size_t>(attributes_size));
+          const auto names_read = ::listxattr(path.c_str(), names.data(), names.size());
+          if (names_read != attributes_size) return false;
+          for (std::size_t offset = 0; offset < names.size();) {
+            const std::string name { names.data() + offset };
+            offset += name.size() + 1;
+            if (name != "system.posix_acl_access" && name != "security.selinux") return false;
+          }
+        }
+        else if (errno != ENOTSUP && errno != EOPNOTSUPP) return false;
+        const auto acl_size = ::getxattr(path.c_str(), "system.posix_acl_access", nullptr, 0);
+        if (acl_size >= 0) {
+          original_access_acl.resize(static_cast<std::size_t>(acl_size));
+          const auto copied = ::getxattr(path.c_str(), "system.posix_acl_access", original_access_acl.data(), original_access_acl.size());
+          if (copied != acl_size) return false;
+        }
+        else if (errno != ENODATA && errno != ENOTSUP && errno != EOPNOTSUPP) return false;
+        const auto context_size = ::getxattr(path.c_str(), "security.selinux", nullptr, 0);
+        if (context_size >= 0) {
+          original_selinux_context.resize(static_cast<std::size_t>(context_size));
+          const auto copied = ::getxattr(path.c_str(), "security.selinux", original_selinux_context.data(), original_selinux_context.size());
+          if (copied != context_size) return false;
+        }
+        else if (errno != ENODATA && errno != ENOTSUP && errno != EOPNOTSUPP) return false;
+      }
+#else
+      if (had_original) return false;  // No verified metadata-preserving replace backend on this platform.
+#endif
+      const auto file = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+      if (file < 0) return false;
+      bool write_ok = true;
+      if (had_original && ::fchown(file, original_status.st_uid, original_status.st_gid) != 0) write_ok = false;
+      if (write_ok && had_original && ::fchmod(file, original_status.st_mode & 07777) != 0) write_ok = false;
+#ifdef __linux__
+      if (write_ok && !original_access_acl.empty() &&
+          ::fsetxattr(file, "system.posix_acl_access", original_access_acl.data(), original_access_acl.size(), 0) != 0) write_ok = false;
+      if (write_ok && !original_selinux_context.empty() &&
+          ::fsetxattr(file, "security.selinux", original_selinux_context.data(), original_selinux_context.size(), 0) != 0) write_ok = false;
+#endif
+      for (std::size_t offset = 0; offset < contents.size();) {
+        if (!write_ok) break;
+        const auto written = ::write(file, contents.data() + offset, contents.size() - offset);
+        if (written < 0 && errno == EINTR) continue;
+        if (written <= 0) {
+          write_ok = false;
+          break;
+        }
+        offset += static_cast<std::size_t>(written);
+      }
+      if (write_ok && ::fsync(file) != 0) write_ok = false;
+      if (::close(file) != 0) write_ok = false;
+      if (!write_ok) {
+        remove_temporary();
+        return false;
+      }
+      std::error_code error;
+      fs::rename(temporary, path, error);
+      if (error) {
+        remove_temporary();
+        return false;
+      }
+      return true;
+#endif
+    }
+
+    bool
+    line_has_config_key(std::string_view line, std::string_view key) {
+      const auto first = line.find_first_not_of(" \t");
+      if (first == std::string_view::npos || line[first] == '#') return false;
+      const auto equal = line.find('=', first);
+      if (equal == std::string_view::npos) return false;
+      auto end = line.find_last_not_of(" \t", equal - 1);
+      if (end == std::string_view::npos || end < first) return false;
+      return line.substr(first, end - first + 1) == key;
+    }
+
+    std::size_t
+    config_value_end(std::string_view line, std::size_t begin);
+
+    std::optional<std::array<std::size_t, 2>>
+    count_kanade_assignments(std::string_view contents) {
+      std::array<std::size_t, 2> occurrences {};
+      bool quoted = false;
+      bool escaped = false;
+      bool comment = false;
+      int list_depth = 0;
+      std::size_t line_begin = 0;
+      for (std::size_t index = 0; index <= contents.size(); ++index) {
+        const bool at_end = index == contents.size();
+        const char ch = at_end ? '\0' : contents[index];
+        if (at_end || ch == '\n' || ch == '\r') {
+          if (!at_end && quoted) return std::nullopt;
+          if (!quoted && list_depth == 0 && index > line_begin) {
+            const std::string_view line = contents.substr(line_begin, index - line_begin);
+            if (line_has_config_key(line, "kanade_enabled")) ++occurrences[0];
+            if (line_has_config_key(line, "kanade_service_url")) ++occurrences[1];
+          }
+          line_begin = index + 1;
+          comment = false;
+          if (ch == '\r' && index + 1 < contents.size() && contents[index + 1] == '\n') {
+            ++index;
+            line_begin = index + 1;
+          }
+          continue;
+        }
+        if (comment) continue;
+        if (quoted) {
+          if (escaped) escaped = false;
+          else if (ch == '\\') escaped = true;
+          else if (ch == '"') quoted = false;
+        }
+        else if (ch == '#') {
+          comment = true;
+        }
+        else if (ch == '"') quoted = true;
+        else if (ch == '[') ++list_depth;
+        else if (ch == ']') {
+          if (list_depth == 0) return std::nullopt;
+          --list_depth;
+        }
+      }
+      if (quoted || list_depth != 0) return std::nullopt;
+      return occurrences;
+    }
+
+    bool
+    line_is_inside_multiline_value(std::string_view contents, std::size_t line_begin) {
+      bool quoted = false;
+      bool escaped = false;
+      int list_depth = 0;
+      for (std::size_t index = 0; index < line_begin; ++index) {
+        const char ch = contents[index];
+        if (quoted) {
+          if (escaped) escaped = false;
+          else if (ch == '\\') escaped = true;
+          else if (ch == '"') quoted = false;
+        }
+        else if (ch == '#') {
+          while (index < line_begin && contents[index] != '\n' && contents[index] != '\r') ++index;
+        }
+        else if (ch == '"') quoted = true;
+        else if (ch == '[') ++list_depth;
+        else if (ch == ']' && list_depth > 0) --list_depth;
+      }
+      return quoted || list_depth > 0;
+    }
+
+    std::size_t
+    config_value_end(std::string_view line, std::size_t begin) {
+      bool quoted = false;
+      bool escaped = false;
+      for (auto index = begin; index < line.size(); ++index) {
+        const auto character = line[index];
+        if (quoted) {
+          if (escaped) escaped = false;
+          else if (character == '\\') escaped = true;
+          else if (character == '"') quoted = false;
+        }
+        else if (character == '"') quoted = true;
+        else if (character == '#') {
+          auto end = line.find_last_not_of(" \t", index - 1);
+          return end == std::string_view::npos || end < begin ? begin : end + 1;
+        }
+      }
+      auto end = line.find_last_not_of(" \t");
+      return end == std::string_view::npos || end < begin ? begin : end + 1;
+    }
+
+    std::string
+    replace_config_value(std::string_view line, std::string_view key, std::string_view value) {
+      const auto equal = line.find('=');
+      if (equal == std::string_view::npos) return std::string { line };
+      const auto value_begin = line.find_first_not_of(" \t", equal + 1);
+      const auto begin = value_begin == std::string_view::npos ? line.size() : value_begin;
+      const auto end = value_begin == std::string_view::npos || line[begin] == '#' ? begin : config_value_end(line, begin);
+      (void) key;  // The caller has already matched the assignment's exact key.
+      std::string result;
+      result.reserve(line.size() + value.size());
+      result.append(line.substr(0, begin));
+      result.append(value);
+      if (end < line.size() && line[end] == '#') result.push_back(' ');
+      result.append(line.substr(end));
+      return result;
+    }
+  }  // namespace
+
+  bool
+  save_kanade_config(bool enabled, std::string_view service_url) {
+    if ((!service_url.empty() && !is_valid_kanade_service_url(service_url)) || (enabled && service_url.empty())) return false;
+
+    std::lock_guard lock { config_file_mutex };
+    std::lock_guard kanade_lock { kanade_config_mutex };
+    try {
+      const auto config_path = file_handler::path_from_utf8(sunshine.config_file);
+      std::error_code path_error;
+      if (!fs::is_regular_file(config_path, path_error) || path_error) return false;
+      const auto original = read_config_file_contents();
+      if (!original) return false;
+      if (!config_file_target_is_safe(config_path)) return false;
+      if (original->find('\0') != std::string::npos ||
+          std::any_of(original->begin(), original->end(), [](unsigned char ch) {
+            return ch == 0x7f || (ch < 0x20 && ch != '\n' && ch != '\r' && ch != '\t' && ch != '\f');
+          })) return false;
+      // Reuse the scoped reader: neither read may hold the destination open at replacement.
+      if (read_config_file_contents() != original) return false;
+      // Refuse ambiguous duplicate target keys instead of changing only one
+      // occurrence and leaving an unexpected effective value.
+      const auto occurrences = count_kanade_assignments(*original);
+      if (!occurrences || (*occurrences)[0] > 1 || (*occurrences)[1] > 1) return false;
+
+      std::string output;
+      output.reserve(original->size() + service_url.size() + 64);
+      bool wrote_enabled = false;
+      bool wrote_url = false;
+      auto begin = original->begin();
+      while (begin != original->end()) {
+        auto end = std::find_if(begin, original->end(), [](char ch) { return ch == '\n' || ch == '\r'; });
+        const bool had_newline = end != original->end();
+        auto after_endline = end;
+        if (had_newline) {
+          ++after_endline;
+          if (*end == '\r' && after_endline != original->end() && *after_endline == '\n') ++after_endline;
+        }
+        const auto line_begin_offset = static_cast<std::size_t>(begin - original->begin());
+        const std::string_view line { &*begin, static_cast<std::size_t>(end - begin) };
+        const bool top_level = !line_is_inside_multiline_value(*original, line_begin_offset);
+        const bool is_enabled = top_level && line_has_config_key(line, "kanade_enabled");
+        const bool is_url = top_level && line_has_config_key(line, "kanade_service_url");
+        if (is_enabled || is_url) {
+          if (is_enabled && !wrote_enabled) {
+            output += replace_config_value(line, "kanade_enabled", enabled ? "true" : "false");
+            output.append(end, after_endline);
+            wrote_enabled = true;
+          }
+          if (is_url && !wrote_url) {
+            output += replace_config_value(line, "kanade_service_url", service_url);
+            output.append(end, after_endline);
+            wrote_url = true;
+          }
+        }
+        else {
+          output.append(begin, after_endline);
+        }
+        begin = had_newline ? after_endline : original->end();
+      }
+      if (!wrote_enabled) {
+        if (!output.empty() && output.back() != '\n') output.push_back('\n');
+        output += "kanade_enabled = ";
+        output += enabled ? "true\n" : "false\n";
+      }
+      if (!wrote_url) {
+        if (!output.empty() && output.back() != '\n') output.push_back('\n');
+        output += "kanade_service_url = ";
+        output.append(service_url);
+        output.push_back('\n');
+      }
+      std::string next_service_url { service_url };
+      if (!write_config_atomic(config_path, output)) return false;
+      nvhttp.kanade_enabled = enabled;
+      nvhttp.kanade_service_url = std::move(next_service_url);
+      return true;
+    }
+    catch (...) {
+      return false;
+    }
+  }
+
+  kanade_config_t
+  get_kanade_config() {
+    std::lock_guard lock { kanade_config_mutex };
+    return { nvhttp.kanade_enabled, nvhttp.kanade_service_url };
   }
 
   void
@@ -1260,7 +1737,7 @@ namespace config {
   void
   apply_config(std::unordered_map<std::string, std::string> &&vars) {
     for (auto &[name, val] : vars) {
-      const auto log_value = (name == "file_mappings" || name == "widget_token") && !val.empty() ? "<redacted>"s : val;
+      const auto log_value = (name == "file_mappings" || name == "widget_token" || name == "kanade_service_url") && !val.empty() ? "<redacted>"s : val;
       BOOST_LOG(info) << "config: '"sv << name << "' = "sv << log_value;
       modified_config_settings[name] = val;
     }
@@ -1613,6 +2090,21 @@ namespace config {
       "client_fingerprint_rules_refresh_hours",
       nvhttp.client_fingerprint_rules_refresh_hours,
       { 1, 168 });
+    bool kanade_enabled = false;
+    std::string kanade_service_url;
+    bool_f(vars, "kanade_enabled", kanade_enabled);
+    string_f(vars, "kanade_service_url", kanade_service_url);
+    if (!kanade_service_url.empty() && !is_valid_kanade_service_url(kanade_service_url)) {
+      BOOST_LOG(warning) << "Ignoring invalid kanade_service_url: expected an HTTPS origin without credentials or path"sv;
+      kanade_service_url.clear();
+      kanade_enabled = false;
+    }
+    if (kanade_service_url.empty()) kanade_enabled = false;
+    {
+      std::lock_guard kanade_lock { kanade_config_mutex };
+      nvhttp.kanade_enabled = kanade_enabled;
+      nvhttp.kanade_service_url = std::move(kanade_service_url);
+    }
     list_prep_cmd_f(vars, "global_prep_cmd", config::sunshine.prep_cmds);
 
     string_f(vars, "audio_sink", audio.sink);
@@ -2036,6 +2528,7 @@ namespace config {
       if (!file_content) {
         return false;
       }
+      if (updates.contains("kanade_enabled") || updates.contains("kanade_service_url")) return false;
       const auto existing_config = parse_config(*file_content);
       std::map<std::string, std::string> configMap { existing_config.begin(), existing_config.end() };
 
@@ -2171,6 +2664,8 @@ namespace config {
         "vdd_headless_create",  // 由系统托盘控制，不通过Web UI修改
         "tray_locale",  // 由系统托盘控制，不通过Web UI修改
         "widget_token",  // Game Bar 小部件令牌：手动/配对流程写入，不经Web UI修改
+        "kanade_enabled",  // Updated only by the dedicated paired online-mode endpoint
+        "kanade_service_url",
       };
 
       const auto original_file_content = read_config_file_contents();
@@ -2294,8 +2789,13 @@ namespace config {
         return entry.contains("touch") &&
                entry["touch"].is_object() &&
                entry["touch"].value("enabled", false) == true;
-      }
     }
+    catch (const std::exception &e) {
+      BOOST_LOG(warning) << "Failed to update config: " << e.what();
+      return false;
+    }
+  }
+
     catch (const std::exception &e) {
       BOOST_LOG(warning) << "Failed to read touch profile for client: " << e.what();
     }

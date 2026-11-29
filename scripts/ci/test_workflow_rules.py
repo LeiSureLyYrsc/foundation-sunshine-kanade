@@ -186,34 +186,15 @@ class ShardTest(unittest.TestCase):
         plan = step(self.jobs["cold_plan"], "Decide")["run"]
         isolated = '"$EVENT" == workflow_dispatch && "$THIS_REF" == refs/heads/kanade/foundation-online-ui-*'
         self.assertLess(plan.index(isolated), plan.index('"$FORCED" == true'))
-        self.assertLess(plan.index('"$EVENT" == workflow_dispatch && -n "$GUI_RUN_ID"'), plan.index('"$FORCED" == true'))
 
-    def test_only_explicit_pairing_steps_can_receive_the_panel_read_credential(self):
-        import json
-        allowed = {"adapter_config", "build_win"}
-        holders = set()
-        for job, value in self.jobs.items():
-            for item in value.get("steps", []):
-                if "PANEL_READ_TOKEN" in json.dumps(item):
-                    self.assertIn(job, allowed)
-                    self.assertEqual(item["name"], "Fetch paired GUI artifact")
-                    self.assertEqual(item["if"], "github.event_name == 'workflow_dispatch' && inputs.gui_run_id != ''")
-                    self.assertEqual(item["env"]["GH_TOKEN"], "${{ secrets.PANEL_READ_TOKEN }}")
-                    self.assertIn("if (-not $env:GH_TOKEN)", item["run"])
-                    holders.add(job)
-        self.assertEqual(holders, allowed)
-
-    def test_portable_package_checks_both_ui_entries_and_uploads_provenance(self):
+    def test_core_package_requires_the_native_tray_and_excludes_the_panel(self):
         build = self.jobs["build_win"]
-        names = [item.get("name") for item in build["steps"]]
-        self.assertLess(names.index("Build Web UI"), names.index("Package Windows"))
         package = step(build, "Package Windows")["run"]
-        for item in ("web/index.html", "gui/sunshine-gui.exe", "gui/alkaidlab-plugin-stylus.dll"):
-            self.assertIn(f"Sunshine/assets/{item}", package)
-        self.assertIn('if ! grep -Fxq "$required" portable-files.txt;', package)
-        self.assertIn("Sunshine/licenses/foundation-panel/LICENSE", package)
-        self.assertIn("verify-packaged-panel.py", package)
-        self.assertIn("--archive ./cpack_artifacts/Sunshine.zip", package)
+        self.assertIn("Sunshine/tools/sunshine-tray.exe", package)
+        self.assertIn("Sunshine/assets/web/index.html", package)
+        self.assertIn("Unexpected desktop Panel runtime", package)
+        self.assertNotIn("PANEL_READ_TOKEN", str(self.jobs))
+        self.assertNotIn("GUI_BUNDLE_DIR", str(self.jobs))
         self.assertIn("artifacts/portable-build-inputs.json", step(build, "Upload Artifacts")["with"]["path"])
 
     def test_the_shards_configure_like_the_build_job_apart_from_what_only_orders_the_objects(self):
@@ -281,20 +262,8 @@ class ShardTest(unittest.TestCase):
         self.assertNotIn("GITHUB_TOKEN", configure["env"])
         self.assertNotIn("DRIVER_DEPS_REQUIRED", configure["env"])  # always OFF: the shards never package
         self.assertIn("-DDRIVER_DEPS_REQUIRED=OFF", configure["run"])
-        self.assertIn("-DFETCH_GUI=OFF", configure["run"])
-        self.assertIn('-DGUI_DIR=$GUI_BUNDLE_DIR', configure["run"])
-        self.assertIn('${GITHUB_TOKEN:-}', configure["run"])  # fails the step if a token ever reaches it
-        names = [x.get("name") for x in shard["steps"]]
-        self.assertLess(names.index("Download pinned Panel artifact"), names.index("Configure Windows"))
-        verify = step(shard, "Verify pinned Panel artifact")
-        self.assertIn("scripts/ci/verify-packaged-panel.py", verify["run"])
-        self.assertNotIn("GH_TOKEN", verify.get("env", {}))
-
-    def test_default_source_cmake_disables_local_gui_selection(self):
-        for job in (self.jobs["shard"], self.jobs["adapter_config"], self.jobs["build_win"]):
-            configure = next((item for item in job.get("steps", []) if item.get("name") == "Configure Windows" or "cmake -B build-adapter-config" in item.get("run", "")), None)
-            self.assertIsNotNone(configure, job)
-            self.assertIn("SUNSHINE_PREFER_LOCAL_GUI=OFF", configure["run"])
+        self.assertIn("-DSUNSHINE_PACKAGE_GUI_AGENT=OFF", configure["run"])
+        self.assertIn('${GITHUB_TOKEN:-}', configure["run"])
 
     def test_the_write_token_is_in_the_claim_step_and_nowhere_else_of_the_shard_job(self):
         import json
@@ -388,47 +357,14 @@ class ShardTest(unittest.TestCase):
         self.assertEqual(self.gate(adapter_config="failure"), 1)
 
 
-class PanelBuildTest(unittest.TestCase):
-    """The ordinary source path consumes the same-run Panel build; paired dispatch remains opt-in and independent."""
-
-    def setUp(self):
-        self.workflow = load()
-        self.jobs = self.workflow["jobs"]
-        self.job = self.jobs["panel_build"]
-
-    def test_it_is_the_ordinary_source_path_and_skips_only_for_explicit_pairing(self):
-        self.assertEqual(self.job["needs"], "changes")
-        self.assertEqual(self.job["if"], "needs.changes.outputs.build == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.gui_run_id != '')")
-        self.assertEqual(self.job["uses"], "./.github/workflows/build-pinned-panel.yml")
-
-    def test_paired_debug_gui_is_rejected_with_either_publication_input(self):
-        guard = step(self.jobs["changes"], "Reject publishing a paired GUI debug build")
-        self.assertEqual(guard["env"]["GUI_RUN_ID"], "${{ inputs.gui_run_id }}")
-        self.assertEqual(guard["env"]["PUBLISH"], "${{ inputs.publish }}")
-        self.assertEqual(guard["env"]["PUBLISH_STABLE"], "${{ inputs.publish_stable }}")
-        self.assertIn('"$EVENT" == workflow_dispatch && -n "$GUI_RUN_ID"', guard["run"])
-        self.assertIn('"$PUBLISH" == true || "$PUBLISH_STABLE" == true', guard["run"])
-        self.assertIn("cannot be combined with publish or publish_stable", guard["run"])
-
-    def test_it_passes_the_version_from_changes_and_all_consumers_wait_for_it(self):
-        self.assertEqual(self.job["with"]["version"], "${{ needs.changes.outputs.panel_version }}")
-        changes = self.jobs["changes"]
-        checkout = step(changes, "Checkout the CI scripts")["with"]["sparse-checkout"]
-        self.assertEqual(checkout, "scripts/ci")
-        self.assertTrue(pathlib.Path("scripts/ci/panel-version.txt").is_relative_to(pathlib.Path(checkout)))
-        for name in ("shard", "adapter_config", "build_win"):
-            job = self.jobs[name]
-            self.assertIn("panel_build", job["needs"], name)
-            self.assertIn("needs.panel_build.result", job["if"], name)
-
-    def test_ci_gate_and_every_needs_entry_use_defined_jobs_only(self):
-        self.assertIn("panel_build", self.jobs["ci-gate"]["needs"])
-        declared = set(self.jobs)
-        for name, job in self.jobs.items():
-            needs = job.get("needs", [])
-            needs = [needs] if isinstance(needs, str) else needs
-            self.assertTrue(set(needs) <= declared, f"{name} has undefined needs: {set(needs) - declared}")
-        self.assertNotIn("installer_pin", self.jobs["ci-gate"]["needs"])
+class CoreJobGraphTest(unittest.TestCase):
+    def test_dependencies_exist_and_no_job_builds_the_desktop_panel(self):
+        jobs = load()["jobs"]
+        self.assertNotIn("panel_build", jobs)
+        self.assertNotIn("gui_run_id", load()[True]["workflow_dispatch"]["inputs"])
+        for name, job in jobs.items():
+            deps = job.get("needs", [])
+            self.assertTrue(set([deps] if isinstance(deps, str) else deps) <= set(jobs), name)
 
 
 class SizeBudgetTest(unittest.TestCase):
@@ -443,7 +379,7 @@ class SizeBudgetTest(unittest.TestCase):
         self.assertLess(names.index("Installer size budget"), names.index("Rename release assets"))
         self.assertIn("scripts/ci/check-size-budget.py", gate["run"])
         self.assertIn("artifacts/sunshine-windows-installer.exe", gate["run"])
-        for measured in ("sunshine-windows-portable.zip", "::Sunshine/sunshine.exe", "::Sunshine/assets/gui/sunshine-gui.exe"):
+        for measured in ("sunshine-windows-portable.zip", "::Sunshine/sunshine.exe", "::Sunshine/tools/sunshine-tray.exe"):
             self.assertIn(measured, gate["run"])
         # a failing script must fail the step: pwsh does not stop on a native exit code by itself
         self.assertIn("exit $LASTEXITCODE", gate["run"])

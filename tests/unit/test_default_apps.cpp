@@ -155,7 +155,7 @@ TEST(DefaultApps, AReleasedAppsFileKeepsEveryEntryWhenTheOfferRuns) {
     const auto after = parse(read_text(copy));
 
     EXPECT_EQ(write(after.get_child("env")), write(before.get_child("env")));
-    EXPECT_EQ(after.get_child("apps").size(), before.get_child("apps").size() + 1u);
+    EXPECT_EQ(after.get_child("apps").size(), before.get_child("apps").size());
     for (const auto &[_, before_app] : before.get_child("apps")) {
       const auto name = before_app.get<std::string>("name");
       const auto *after_app = app_named(after, name);
@@ -175,11 +175,11 @@ TEST(DefaultApps, AReleasedAppsFileKeepsEveryEntryWhenTheOfferRuns) {
         }
       }
     }
-    ASSERT_NE(app_named(after, "Big Screen"), nullptr);
+    EXPECT_EQ(app_named(after, "Big Screen"), nullptr);
 
     // the record keeps the offer to one start
     default_apps::migrate_file(copy.string(), "en");
-    EXPECT_EQ(parse(read_text(copy)).get_child("apps").size(), before.get_child("apps").size() + 1u);
+    EXPECT_EQ(parse(read_text(copy)).get_child("apps").size(), before.get_child("apps").size());
     std::filesystem::remove(copy, ignored);
   }
 }

@@ -399,10 +399,6 @@ jobs:
           SIGNED_SRC="signed-files/Sunshine"
           
           echo "Replacing with signed files..."
-          if [ ! -f "$SIGNED_SRC/assets/gui/alkaidlab-plugin-stylus.dll" ]; then
-            echo "Error: signed alkaidlab-plugin-stylus.dll is missing"
-            exit 1
-          fi
           cp -fv "$SIGNED_SRC/sunshine.exe"                 "$STAGING_DIR/sunshine.exe"
           cp -fv "$SIGNED_SRC/zlib1.dll"                    "$STAGING_DIR/zlib1.dll"
           cp -fv "$SIGNED_SRC/tools/sunshinesvc.exe"        "$STAGING_DIR/tools/sunshinesvc.exe"
@@ -417,8 +413,7 @@ jobs:
           cp -fv "$SIGNED_SRC/tools/alkaidlab_pyrowave_probe.exe" "$STAGING_DIR/tools/alkaidlab_pyrowave_probe.exe"
           cp -fv "$SIGNED_SRC/tools/mat-capture/sunshine-plugin-mat-capture.exe" \
             "$STAGING_DIR/tools/mat-capture/sunshine-plugin-mat-capture.exe"
-          cp -fv "$SIGNED_SRC/assets/gui/sunshine-gui.exe"  "$STAGING_DIR/assets/gui/sunshine-gui.exe"
-          cp -fv "$SIGNED_SRC/assets/gui/alkaidlab-plugin-stylus.dll" "$STAGING_DIR/assets/gui/alkaidlab-plugin-stylus.dll"
+          cp -fv "$SIGNED_SRC/tools/sunshine-tray.exe" "$STAGING_DIR/tools/sunshine-tray.exe"
           cp -fv "$SIGNED_SRC/tools/hdr_enhanced/nvidia_rtx_video/foundation_rtx_video_adapter.dll" \
             "$STAGING_DIR/tools/hdr_enhanced/nvidia_rtx_video/foundation_rtx_video_adapter.dll"
 

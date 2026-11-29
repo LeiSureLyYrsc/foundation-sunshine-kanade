@@ -187,7 +187,7 @@ const SUPPORTING = {}
 const PAGES = {
   home: { rail: 'overview', path: '/', list: false },
   pin: { rail: 'stream', path: '/pin', icon: 'devices', tone: 'tertiary', label: 'navbar.clients' },
-  'online-mode': { rail: 'stream', path: null, hash: 'online-mode', icon: 'public', tone: 'primary', text: (locale) => kanadeOnlineTexts(locale).panel.title, subtitle: (locale) => kanadeOnlineTexts(locale).panel.subtitle },
+  'online-mode': { rail: 'online-mode', list: false, path: null, hash: 'online-mode', icon: 'public', tone: 'primary', text: (locale) => kanadeOnlineTexts(locale).sidebar.label, subtitle: (locale) => kanadeOnlineTexts(locale).panel.subtitle },
   apps: { rail: 'stream', path: '/apps', icon: 'apps', tone: 'secondary', label: 'navbar.applications' },
   downloads: { rail: 'stream', path: '/downloads', icon: 'download', tone: 'success', label: 'resource_card.client_downloads' },
   config: { rail: 'config', path: '/config', icon: 'tune', tone: 'primary', label: 'navbar.configuration' },
@@ -231,6 +231,7 @@ const PAGES = {
 const RAIL = [
   { id: 'overview', icon: 'home', label: 'navbar.home' },
   { id: 'stream', icon: 'cast_connected', label: 'shell.stream' },
+  { id: 'online-mode', icon: 'public', label: 'navbar.home' },
   { id: 'config', icon: 'tune', label: 'shell.stream_settings' },
   { id: 'input', icon: 'sports_esports', label: 'shell.input_peripherals' },
   { id: 'audio', icon: 'volume_up', label: 'shell.audio' },
@@ -239,7 +240,7 @@ const RAIL = [
   { id: 'help', icon: 'help', label: 'shell.help_about' },
 ]
 const routes = {}
-for (const r of RAIL) if (r.id !== 'overview' && r.id !== 'help') routes[`${r.id}:list`] = { role: 'list', rail: r.id }
+for (const r of RAIL) if (r.id !== 'overview' && r.id !== 'help' && r.id !== 'online-mode') routes[`${r.id}:list`] = { role: 'list', rail: r.id }
 for (const [id, p] of Object.entries(PAGES)) routes[id] = { role: 'detail', rail: p.rail, list: p.list, supporting: p.supporting, push: p.push, rootRail: p.rootRail }
 
 const normalise = (path) => path.replace(/\.html$/, '').replace(/\/+$/, '') || '/'
@@ -447,15 +448,15 @@ useSystemNotices({
 })
 // the developers' answers to the feedback this page sent go to the same status button (the sheet of an answer is drawn by DevReportHost); a frame embedded in the Panel leaves it to the Panel
 if (!embedded) useFeedbackReplies({ locale: uiLocale })
-const railItems = computed(() => RAIL.map((r) => ({ ...r, label: t(r.label), ...(r.id === 'overview' && announcementsUnread.value ? { badge: announcementsUnread.value } : {}), ...(r.id === 'help' && notice.value.dot ? { badge: 'dot' } : {}) })))
+const railItems = computed(() => RAIL.map((r) => ({ ...r, label: r.id === 'online-mode' ? kanadeOnlineTexts(String(uiLocale.value)).sidebar.label : t(r.label), ...(r.id === 'overview' && announcementsUnread.value ? { badge: announcementsUnread.value } : {}), ...(r.id === 'help' && notice.value.dot ? { badge: 'dot' } : {}) })))
 // the bottom bar: four destinations with their full labels, the four settings categories behind one
-const BAR_GROUP = { overview: 'overview', stream: 'stream', config: 'settings-hub', input: 'settings-hub', audio: 'settings-hub', display: 'settings-hub', system: 'settings-hub', help: 'help' }
+const BAR_GROUP = { overview: 'overview', stream: 'stream', 'online-mode': 'online-mode', config: 'settings-hub', input: 'settings-hub', audio: 'settings-hub', display: 'settings-hub', system: 'settings-hub', help: 'help' }
 const barItems = computed(() => {
   const by = (id) => railItems.value.find((r) => r.id === id)
-  return [by('overview'), by('stream'), { id: 'settings-hub', icon: 'tune', label: t('shell.settings') }, by('help')]
+  return [by('overview'), by('stream'), by('online-mode'), { id: 'settings-hub', icon: 'tune', label: t('shell.settings') }, by('help')]
 })
 const barCurrent = computed(() => (nav.current.value === 'settings-hub' ? 'settings-hub' : BAR_GROUP[nav.rail.value] || 'overview'))
-const railLabel = (rail) => t(RAIL.find((r) => r.id === rail)?.label || 'navbar.home')
+const railLabel = (rail) => rail === 'online-mode' ? kanadeOnlineTexts(String(uiLocale.value)).sidebar.label : t(RAIL.find((r) => r.id === rail)?.label || 'navbar.home')
 // The settings list is the shared model (categories in groups, one live line each, recently used); every other rail is one group of pages
 const settingsList = useSettingsList({ locale: uiLocale, config: live.config, dualsenseKeys: live.dualsenseKeys, sources: { clients: computed(() => live.clients.value?.list), apps: live.apps, components: computed(() => componentStatus.rows.value), ds: live.ds, mic: live.mic, audio: audioDevices.render } })
 watchEffect(() => { hubLines.value = settingsList.lines.value })
@@ -507,7 +508,7 @@ async function onContextSelect(entry, item) {
   else { nav.go(item.route || item.id, item.params); pending.value = entry.id }
 }
 const sceneTexts = computed(() => ({ resize: t('shell.resize'), main: t('navbar.home'), expand: t('shell.expand_nav'), collapse: t('shell.collapse_nav'), shortcuts: t('shell.shortcuts'), back: t('shell.back'), search: t('shell.search'), help: t('shell.shortcut_help'), section: t('shell.section'), close: t('shell.clear') }))
-const onRail = (item) => (item.id === 'settings-hub' ? nav.go('settings-hub') : nav.selectRail(item.id))
+const onRail = (item) => (item.id === 'settings-hub' || item.id === 'online-mode' ? nav.go(item.id) : nav.selectRail(item.id))
 // a hit of the search on a setting of the display or audio pages opens that place (its rail, its row), not the stream settings
 // the path of a setting in the search starts with 主机设置 only where the setting is there: the display and audio pages are rails of their own
 const settingsPlace = (e) => (e.params?.tab === 'display' || e.params?.tab === 'audio' || e.params?.tab === 'input' ? '' : railLabel('config'))

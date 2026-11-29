@@ -45,12 +45,16 @@ include(${CMAKE_MODULE_PATH}/packaging/assets.cmake)
 install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/assets/web"
         DESTINATION "${SUNSHINE_ASSETS_DIR}")
 
-# install sunshine control panel (Tauri GUI) — from pre-built download
+# The full desktop Panel is optional; Core carries its own lightweight tray.
 if(WIN32)
     option(SUNSHINE_PREFER_LOCAL_GUI "Prefer a locally-built Tauri GUI over the downloaded GUI binary" ON)
+    option(SUNSHINE_PACKAGE_GUI_AGENT "Package the optional full desktop Panel and its user-session tray agent." OFF)
+    if(SUNSHINE_ENABLE_GUI_AGENT AND NOT SUNSHINE_PACKAGE_GUI_AGENT)
+        message(FATAL_ERROR "SUNSHINE_ENABLE_GUI_AGENT=ON requires SUNSHINE_PACKAGE_GUI_AGENT=ON so the selected tray agent is packaged.")
+    endif()
 
     set(_local_gui_dir "")
-    if(SUNSHINE_PREFER_LOCAL_GUI)
+    if(SUNSHINE_PACKAGE_GUI_AGENT AND SUNSHINE_PREFER_LOCAL_GUI)
         set(TAURI_TARGET_DIR "${SUNSHINE_SOURCE_ASSETS_DIR}/common/sunshine-control-panel/src-tauri/target")
         set(_candidate_gui_dirs
                 "${TAURI_TARGET_DIR}/release"
@@ -74,7 +78,9 @@ if(WIN32)
         endforeach()
     endif()
 
-    if(_local_gui_dir)
+    if(NOT SUNSHINE_PACKAGE_GUI_AGENT)
+        message(STATUS "Full desktop Panel packaging disabled; Core tray is self-contained")
+    elseif(_local_gui_dir)
         set(GUI_DIR "${_local_gui_dir}")
         set(GUI_DIR "${_local_gui_dir}" CACHE PATH "GUI binary directory" FORCE)
         message(STATUS "Using local Sunshine GUI binary at ${GUI_DIR}")
@@ -82,7 +88,7 @@ if(WIN32)
         include(${CMAKE_MODULE_PATH}/packaging/FetchGUI.cmake)
     endif()
 
-    if(EXISTS "${GUI_DIR}/sunshine-gui.exe" AND
+    if(SUNSHINE_PACKAGE_GUI_AGENT AND EXISTS "${GUI_DIR}/sunshine-gui.exe" AND
        EXISTS "${GUI_DIR}/alkaidlab-plugin-stylus.dll")
         install(PROGRAMS "${GUI_DIR}/sunshine-gui.exe"
             DESTINATION "${SUNSHINE_ASSETS_DIR}/gui"
@@ -101,12 +107,9 @@ if(WIN32)
             COMPONENT gui
             OPTIONAL)
     else()
-        if(SUNSHINE_ENABLE_TRAY AND NOT SUNSHINE_ENABLE_LEGACY_TRAY)
-            message(FATAL_ERROR
-                "The complete Sunshine GUI bundle is required by the Windows GUI tray build. "
-                "Build the local GUI or configure an explicit GUI release before packaging.")
+        if(SUNSHINE_PACKAGE_GUI_AGENT)
+            message(FATAL_ERROR "SUNSHINE_PACKAGE_GUI_AGENT=ON requires a complete Panel GUI bundle.")
         endif()
-        message(WARNING "Sunshine GUI binary is unavailable; continuing only because the GUI tray is disabled")
     endif()
 endif()
 

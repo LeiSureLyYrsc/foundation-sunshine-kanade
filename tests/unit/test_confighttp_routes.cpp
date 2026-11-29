@@ -223,6 +223,106 @@ TEST_F(ConfigHttpRoutes, RequiresJsonBeforeCallingMutationHandlers) {
   EXPECT_EQ(nlohmann::json::parse(wrong_type->content.string())["error"], "Content type mismatch");
 }
 
+TEST_F(ConfigHttpRoutes, KanadeConfigRouteRequiresAuthValidPairAndPreservesSentinels) {
+  const auto original_config_path = config::sunshine.config_file;
+  const auto original_enabled = config::nvhttp.kanade_enabled;
+  const auto original_url = config::nvhttp.kanade_service_url;
+  auto restore = util::fail_guard([&] {
+    config::sunshine.config_file = original_config_path;
+    config::nvhttp.kanade_enabled = original_enabled;
+    config::nvhttp.kanade_service_url = original_url;
+  });
+
+  const auto path = directory / "kanade-settings.conf";
+  const std::string original = "# keep this comment\nsunshine_name = sentinel # keep inline comment\ncustom_key = untouched\n";
+  std::ofstream(path, std::ios::binary | std::ios::trunc) << original;
+  config::sunshine.config_file = file_handler::path_to_utf8(path);
+  auto client = connect();
+
+  auto response = client->request("POST", "/api/config/kanade",
+    R"({"kanade_enabled":true,"kanade_service_url":"https://kanade.example"})",
+    { { "Content-Type", "application/json" } });
+  EXPECT_EQ(response->status_code, "401 Unauthorized");
+  EXPECT_EQ(std::ifstream(path).good(), true);
+  {
+    std::ifstream file(path, std::ios::binary);
+    EXPECT_EQ(std::string { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() }, original);
+  }
+
+  const std::vector<std::string> invalid_bodies {
+    "{",
+    R"({"kanade_enabled":"true","kanade_service_url":"https://kanade.example"})",
+    R"({"kanade_enabled":true})",
+    R"({"kanade_enabled":true,"kanade_service_url":"https://kanade.example","extra":1})",
+    R"({"kanade_enabled":true,"kanade_service_url":"https://user@kanade.example"})",
+    R"({"kanade_enabled":true,"kanade_service_url":"https://kanade.example/path"})",
+    R"({"kanade_enabled":true,"kanade_service_url":"https://kanade.example?next=x"})",
+    R"({"kanade_enabled":true,"kanade_service_url":"https://kanade.example#fragment"})",
+    R"({"kanade_enabled":true,"kanade_service_url":""})",
+  };
+  for (const auto &body : invalid_bodies) {
+    SCOPED_TRACE(body);
+    response = client->request("POST", "/api/config/kanade", body,
+      { { "Content-Type", "application/json" }, { "Authorization", authorization() } });
+    EXPECT_EQ(response->status_code, "400 Bad Request");
+    std::ifstream file(path, std::ios::binary);
+    EXPECT_EQ(std::string { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() }, original);
+  }
+
+  response = client->request("POST", "/api/config/kanade",
+    R"({"kanade_enabled":true,"kanade_service_url":"https://kanade.example:8443"})",
+    { { "Content-Type", "application/json" }, { "Authorization", authorization() }, { "Origin", "https://evil.example" } });
+  EXPECT_EQ(response->status_code, "403 Forbidden");
+  {
+    std::ifstream file(path, std::ios::binary);
+    EXPECT_EQ(std::string { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() }, original);
+  }
+
+  response = client->request("POST", "/api/config/kanade",
+    R"({"kanade_enabled":true,"kanade_service_url":"https://kanade.example:8443"})",
+    { { "Content-Type", "application/json" }, { "Authorization", authorization() } });
+  ASSERT_EQ(response->status_code, "200 OK");
+  EXPECT_EQ(nlohmann::json::parse(response->content.string()), (nlohmann::json { { "status", true } }));
+  const auto persisted = [&] {
+    std::ifstream file(path, std::ios::binary);
+    return std::string { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+  }();
+  EXPECT_NE(persisted.find("# keep this comment\n"), std::string::npos);
+  EXPECT_NE(persisted.find("sunshine_name = sentinel # keep inline comment\n"), std::string::npos);
+  EXPECT_NE(persisted.find("custom_key = untouched\n"), std::string::npos);
+  const auto saved = config::parse_config(persisted);
+  EXPECT_EQ(saved.at("kanade_enabled"), "true");
+  EXPECT_EQ(saved.at("kanade_service_url"), "https://kanade.example:8443");
+
+  response = client->request("GET", "/api/config", "", { { "Authorization", authorization() } });
+  ASSERT_EQ(response->status_code, "200 OK");
+  const auto settings = nlohmann::json::parse(response->content.string());
+  EXPECT_EQ(settings.at("kanade_enabled"), "true");
+  EXPECT_EQ(settings.at("kanade_service_url"), "https://kanade.example:8443");
+}
+
+TEST_F(ConfigHttpRoutes, KanadeConfigRouteReportsPersistenceFailure) {
+  const auto original_config_path = config::sunshine.config_file;
+  const auto original_enabled = config::nvhttp.kanade_enabled;
+  const auto original_url = config::nvhttp.kanade_service_url;
+  auto restore = util::fail_guard([&] {
+    config::sunshine.config_file = original_config_path;
+    config::nvhttp.kanade_enabled = original_enabled;
+    config::nvhttp.kanade_service_url = original_url;
+  });
+
+  config::sunshine.config_file = file_handler::path_to_utf8(directory / "missing-parent" / "sunshine.conf");
+  auto client = connect();
+  const auto response = client->request("POST", "/api/config/kanade",
+    R"({"kanade_enabled":true,"kanade_service_url":"https://kanade.example"})",
+    { { "Content-Type", "application/json" }, { "Authorization", authorization() } });
+  EXPECT_EQ(response->status_code, "500 Internal Server Error");
+  EXPECT_EQ(nlohmann::json::parse(response->content.string()).at("status"), false);
+  EXPECT_FALSE(std::filesystem::exists(directory / "missing-parent" / "sunshine.conf"));
+  EXPECT_EQ(config::nvhttp.kanade_enabled, original_enabled);
+  EXPECT_EQ(config::nvhttp.kanade_service_url, original_url);
+}
+
 TEST_F(ConfigHttpRoutes, FirstRunPasswordStillRejectsCrossSiteSources) {
   config::sunshine.username.clear();
   auto client = connect();

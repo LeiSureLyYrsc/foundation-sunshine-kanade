@@ -471,7 +471,7 @@ std::wstring
 panel_exe() {
   const std::wstring dir = install_dir();
   if (dir.empty()) return {};
-  const std::wstring exe = dir + L"\\assets\\gui\\sunshine-gui.exe";
+  const std::wstring exe = dir + L"\\sunshine.exe";
   return GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES ? std::wstring() : exe;
 }
 
@@ -498,7 +498,7 @@ launch_panel() {
   info.lpVerb = L"open";
   info.lpFile = exe.c_str();
   info.lpDirectory = dir.c_str();
-  info.lpParameters = guide_pending() ? L"--start-guide" : nullptr;  // --start-guide: the Panel opens at the first step of its start guide
+  info.lpParameters = L"--shortcut";
   info.nShow = SW_SHOWNORMAL;
   return ShellExecuteExW(&info) != FALSE;
 }
@@ -509,7 +509,7 @@ write_restart_resume() {
   if (S.restart_marker_written) return;
   const std::wstring exe = panel_exe();
   if (exe.empty()) return;
-  const std::wstring command = L"\"" + exe + L"\"";
+  const std::wstring command = L"\"" + exe + L"\" --shortcut";
   if (RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce", L"FoundationSunshineFirstRun",
         REG_SZ, command.c_str(), static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS) {
     S.restart_marker_written = true;
@@ -964,7 +964,7 @@ component_list() {
   // without /COMPONENTS and /MERGETASKS it restores the choices of the last install, so a component unticked now (USB/IP) would
   // be installed again.
   g_run.tasks = S.v.tiles[7] ? L"desktopicon" : L"none";
-  std::wstring list = L"application,assets,gui";
+  std::wstring list = L"application,assets";
   for (int i = 0; i < 7; ++i)
     if (S.v.tiles[i]) list += std::wstring(L",") + names[i];
   return list;

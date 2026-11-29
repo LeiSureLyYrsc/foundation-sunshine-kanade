@@ -111,12 +111,9 @@ class PortableArchiveTest(unittest.TestCase):
 class WorkflowWiringTest(unittest.TestCase):
     def test_package_step_checks_license_path_and_archive_verifier(self):
         workflow = (ROOT / ".github/workflows/main.yml").read_text(encoding="utf-8")
-        self.assertIn("Sunshine/licenses/foundation-panel/LICENSE; do", workflow)
-        self.assertIn("verify-packaged-panel.py --directory \"$(cygpath -u \"$GUI_BUNDLE_DIR\")\"", workflow)
-        self.assertIn("--archive ./cpack_artifacts/Sunshine.zip", workflow)
-        self.assertIn("sparse-checkout: scripts/ci", workflow)
-        changes_checkout = workflow.split("  changes:\n", 1)[1].split("  docs-check:\n", 1)[0]
-        self.assertNotIn("scripts/ci/panel-version.txt", changes_checkout.split("# An explicitly paired", 1)[0])
+        self.assertNotIn("verify-packaged-panel.py", workflow)
+        self.assertIn("Unexpected desktop Panel runtime", workflow)
+        self.assertIn("Sunshine/tools/sunshine-tray.exe", workflow)
 
 
 if __name__ == "__main__":

@@ -168,7 +168,11 @@ configure_file("${CMAKE_SOURCE_DIR}/src/platform/windows/windows.rc.in" windows.
 if(SUNSHINE_ENABLE_TRAY AND SUNSHINE_ENABLE_LEGACY_TRAY)
     set(SUNSHINE_TRAY 1)
     set(SUNSHINE_GUI_TRAY 0)
-elseif(SUNSHINE_ENABLE_TRAY)
+elseif(SUNSHINE_ENABLE_TRAY AND NOT SUNSHINE_ENABLE_GUI_AGENT)
+    # The stand-alone Core tray is a small, separate user-session process.
+    set(SUNSHINE_TRAY 0)
+    set(SUNSHINE_GUI_TRAY 1)
+elseif(SUNSHINE_ENABLE_TRAY AND SUNSHINE_ENABLE_GUI_AGENT)
     set(SUNSHINE_TRAY 0)
     set(SUNSHINE_GUI_TRAY 1)
 else()
@@ -183,7 +187,6 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/windows/misc.h"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/misc.cpp"
         "${CMAKE_SOURCE_DIR}/src/telemetry/wer_event_win.cpp"
-        "${CMAKE_SOURCE_DIR}/src/platform/windows/gui_agent_supervisor.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/text_encoding.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/win_dark_mode.h"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/win_dark_mode.cpp"
@@ -314,4 +317,8 @@ list(PREPEND PLATFORM_LIBRARIES
 if(SUNSHINE_ENABLE_TRAY AND SUNSHINE_ENABLE_LEGACY_TRAY)
     list(APPEND PLATFORM_TARGET_FILES
             "${CMAKE_SOURCE_DIR}/third-party/tray/src/tray_windows.c")
+endif()
+if(SUNSHINE_ENABLE_TRAY AND NOT SUNSHINE_ENABLE_LEGACY_TRAY)
+    list(APPEND PLATFORM_TARGET_FILES
+            "${CMAKE_SOURCE_DIR}/src/platform/windows/gui_agent_supervisor.cpp")
 endif()

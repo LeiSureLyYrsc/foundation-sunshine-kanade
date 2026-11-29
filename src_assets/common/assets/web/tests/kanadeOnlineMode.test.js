@@ -9,6 +9,13 @@ import {
   kanadeOnlineTexts,
   readKanadeOnlineState,
 } from '../utils/kanadeOnlineMode.js'
+import {
+  isKanadeServiceOrigin,
+  normalizeKanadeServiceOrigin,
+  kanadeAccountLoginUrl,
+  kanadeSettingsFromConfig,
+  saveKanadeSettings,
+} from '../utils/kanadeConfig.js'
 
 const now = 1_764_153_600_123
 const tray = (patch = {}) => ({ capabilities: ['state-v1', 'kanade-v1'], kanade: { version: 1, updated_at_ms: now, ...patch } })
@@ -67,15 +74,15 @@ test('each language has a second line for the row of this page: the compact navi
     assert.notEqual(subtitle.trim(), '', `${locale}: subtitle is empty`)
     assert.notEqual(subtitle, 'undefined', `${locale}: subtitle is the string undefined`)
   }
-  assert.equal(kanadeOnlineTexts('en').panel.subtitle, 'Cloud approval, native PIN')
-  assert.equal(kanadeOnlineTexts('zh-CN').panel.subtitle, '云端批准、原生 PIN')
+  assert.equal(kanadeOnlineTexts('en').panel.subtitle, 'Service settings, separate account')
+  assert.equal(kanadeOnlineTexts('zh-CN').panel.subtitle, '服务设置、账号独立')
 })
 
 test('the scope of the two ways in is written where the panel shows it: the companion approves, Foundation takes the PIN', () => {
   for (const locale of ['zh-CN', 'en']) {
     const scope = kanadeOnlineTexts(locale).note.scope
     assert.equal(typeof scope, 'string')
-    assert.match(scope, /companion|伴随程序/, `${locale}: names the program that approves`)
+    assert.match(scope, /Core account|Core 账号/, `${locale}: separates local Core account`)
     assert.match(scope, /PIN/, `${locale}: names the native PIN`)
   }
   const panel = readFileSync(new URL('../components/kanade/KanadeOnlinePanel.vue', import.meta.url), 'utf8')
@@ -85,10 +92,16 @@ test('the scope of the two ways in is written where the panel shows it: the comp
 test('the authenticated Web shell embeds the view and uses the existing PIN flow', () => {
   const shell = readFileSync(new URL('../views/WebShell.vue', import.meta.url), 'utf8')
   const view = readFileSync(new URL('../views/OnlineMode.vue', import.meta.url), 'utf8')
-  assert.match(shell, /hash: 'online-mode'/)
+  assert.match(shell, /'online-mode': \{ rail: 'online-mode'/)
+  assert.match(shell, /\{ id: 'online-mode', icon: 'public'/)
+  assert.match(shell, /BAR_GROUP = \{[^}]*'online-mode': 'online-mode'/)
+  assert.match(shell, /\[by\('overview'\), by\('stream'\), by\('online-mode'\)/)
   assert.match(view, /apiJson\('\/api\/tray\/state'/)
+  assert.match(view, /apiJson\('\/api\/config'/)
+  assert.match(view, /target="_blank"[\s\S]*rel="noopener noreferrer"/)
+  assert.match(view, /kanadeAccountLoginUrl\(savedServiceUrl\.value\)/)
   assert.match(view, /shell\.nav\.go\('pin'\)/)
-  assert.doesNotMatch(view, /local-auth\.token|X-Sunshine-Local-Token|http:\/\/|shell\.open/)
+  assert.doesNotMatch(view, /local-auth\.token|X-Sunshine-Local-Token|http:\/\/|shell\.open|href="[^"]*draftServiceUrl/)
 })
 
 test('the row of the page takes its second line from the page itself, through the one helper both lists use', () => {
@@ -100,4 +113,110 @@ test('the row of the page takes its second line from the page itself, through th
   assert.match(shell, /text: pageLine\(pid, p\)/)
   assert.match(shell, /: pageLine\(id, p\) \}\)\)/)
   assert.doesNotMatch(shell, /text: settingsList\.lines\.value\[ROW_OF_PAGE\[/)
+})
+
+test('service address accepts only a canonical HTTPS origin and account link comes from its saved origin', () => {
+  for (const valid of ['', 'https://kanade.example', 'https://KANade.example', 'https://kanade.example:8443', 'https://127.0.0.1:8000', 'https://[::1]:8443', 'https://kanade.example:443']) {
+    assert.notEqual(normalizeKanadeServiceOrigin(valid), null, valid)
+  }
+  for (const invalid of [
+    'http://kanade.example', ' https://kanade.example', 'https://kanade.example ',
+    'https://kanade.example/', 'https://kanade.example/account', 'https://user:pass@kanade.example',
+    'https://kanade.example?next=x', 'https://kanade.example#account', 'https://kanade.example%2f.evil',
+    'https://kanade.example.', 'https://KANade.example.', 'HTTPS://kanade.example',
+    'https://kanade.example\\@evil.test', 'https://127.1', 'https://0177.0.0.1',
+    'https://[::::]', 'https://kanade.example:0', 'https://kanade.example:65536',
+    'https://kanade.example:443/',
+  ]) assert.equal(isKanadeServiceOrigin(invalid), false, invalid)
+
+  assert.equal(kanadeAccountLoginUrl(''), '')
+  assert.equal(kanadeAccountLoginUrl('https://kanade.example:8443'), 'https://kanade.example:8443/account')
+  assert.equal(kanadeAccountLoginUrl('https://KANade.example'), 'https://kanade.example/account')
+  assert.equal(normalizeKanadeServiceOrigin('https://KANade.example:443'), 'https://kanade.example:443')
+  assert.equal(kanadeAccountLoginUrl('https://kanade.example/'), '')
+  assert.equal(kanadeAccountLoginUrl('https://KANade.example:443'), 'https://kanade.example:443/account')
+  // GET /api/config returns configuration fields as textual values, even
+  // though POST /api/config/kanade accepts a JSON boolean and writes `true`.
+  for (const stored of ['true', 'yes', 'enable', 'enabled', 'on', '1', true]) {
+    assert.deepEqual(kanadeSettingsFromConfig({ kanade_enabled: stored, kanade_service_url: 'https://kanade.example' }), {
+      enabled: true, serviceUrl: 'https://kanade.example',
+    }, `persisted value ${String(stored)}`)
+  }
+  for (const unknown of ['false', 'disabled', 'no', '0', 'maybe', null, undefined]) {
+    assert.equal(kanadeSettingsFromConfig({ kanade_enabled: unknown }).enabled, false, `unknown/false value ${String(unknown)}`)
+  }
+  assert.deepEqual(kanadeSettingsFromConfig({}), { enabled: false, serviceUrl: '' })
+})
+
+test('Kanade settings save uses the targeted route with exactly both fields and refuses unsupported Core', async () => {
+  const calls = []
+  const request = async (...args) => { calls.push(args); return { status: true } }
+  assert.deepEqual(await saveKanadeSettings({ enabled: true, serviceUrl: 'https://kanade.example:8443' }, request), {
+    enabled: true, serviceUrl: 'https://kanade.example:8443',
+  })
+  assert.deepEqual(calls, [[
+    '/api/config/kanade',
+    { method: 'POST', body: { kanade_enabled: true, kanade_service_url: 'https://kanade.example:8443' } },
+  ]])
+
+  const normalizedCalls = []
+  await saveKanadeSettings({ enabled: true, serviceUrl: 'https://KANade.example:443' }, async (...args) => { normalizedCalls.push(args); return { status: true } })
+  assert.deepEqual(normalizedCalls[0][1].body, { kanade_enabled: true, kanade_service_url: 'https://kanade.example:443' })
+
+  await assert.rejects(saveKanadeSettings({ enabled: true, serviceUrl: '' }, request), /before enabling/)
+  await assert.rejects(saveKanadeSettings({ enabled: false, serviceUrl: 'https://kanade.example/' }, request), /valid HTTPS service origin/)
+  await assert.rejects(saveKanadeSettings({ enabled: false, serviceUrl: '' }, async () => ({ status: 'true' })), /could not be saved/)
+  await assert.rejects(saveKanadeSettings({ enabled: false, serviceUrl: '' }, async () => new Response('{}', { status: 200 })), /could not be saved/)
+  await assert.rejects(saveKanadeSettings({ enabled: false, serviceUrl: '' }, async () => new Response('{}', { status: 404 })), {
+    code: 'kanade_config_unsupported',
+  })
+  await assert.rejects(saveKanadeSettings({ enabled: false, serviceUrl: '' }, async () => { throw Object.assign(new Error('not found'), { status: 404 }) }), {
+    code: 'kanade_config_unsupported',
+  })
+
+  // The successful write stores the two-key JSON body, and a subsequent Core
+  // config snapshot returns the enabled field in its actual string form.
+  const persisted = new Map()
+  const roundTripRequest = async (path, init = {}) => {
+    if (path === '/api/config/kanade') {
+      const body = init.body
+      assert.deepEqual(Object.keys(body).sort(), ['kanade_enabled', 'kanade_service_url'])
+      persisted.set('kanade_enabled', body.kanade_enabled ? 'true' : 'false')
+      persisted.set('kanade_service_url', body.kanade_service_url)
+      return { status: true }
+    }
+    if (path === '/api/config') return Object.fromEntries(persisted)
+    throw new Error(`Unexpected route ${path}`)
+  }
+  await saveKanadeSettings({ enabled: true, serviceUrl: 'https://kanade.example' }, roundTripRequest)
+  assert.deepEqual(kanadeSettingsFromConfig(await roundTripRequest('/api/config')), {
+    enabled: true, serviceUrl: 'https://kanade.example',
+  })
+})
+
+test('the real apiJson transport receives the exact payload and requires HTTP success plus status:true', async () => {
+  const originalFetch = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (path, init = {}) => {
+    requests.push({ path, init })
+    return new Response(JSON.stringify({ status: true }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  try {
+    await saveKanadeSettings({ enabled: true, serviceUrl: 'https://kanade.example:8443' })
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].path, '/api/config/kanade')
+    assert.equal(requests[0].init.method, 'POST')
+    assert.equal(requests[0].init.headers.get('Content-Type'), 'application/json')
+    assert.deepEqual(JSON.parse(requests[0].init.body), {
+      kanade_enabled: true,
+      kanade_service_url: 'https://kanade.example:8443',
+    })
+
+    globalThis.fetch = async () => new Response(JSON.stringify({ status: false, error: 'unsupported' }), { status: 200 })
+    await assert.rejects(saveKanadeSettings({ enabled: false, serviceUrl: '' }), /unsupported/)
+    globalThis.fetch = async () => new Response('{}', { status: 404 })
+    await assert.rejects(saveKanadeSettings({ enabled: false, serviceUrl: '' }), { code: 'kanade_config_unsupported' })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })

@@ -19,7 +19,7 @@ test('search actions, status notices, the component page and the connect dialog 
 
 test('the person\'s own moves stay on the plain stack: the rail, a row of the list, the page\'s own back', async () => {
   const shell = await read('../views/WebShell.vue')
-  assert.match(shell, /const onRail = \(item\) => \(item\.id === 'settings-hub' \? nav\.go\('settings-hub'\) : nav\.selectRail\(item\.id\)\)/)
+  assert.match(shell, /const onRail = \(item\) => \(item\.id === 'settings-hub' \|\| item\.id === 'online-mode' \? nav\.go\(item\.id\) : nav\.selectRail\(item\.id\)\)/)
   assert.match(shell, /const onNavigate = \(item\) => \(item\.route === 'config' \? openConfig\(item\.params\) : nav\.go\(item\.route \|\| item\.id, item\.params\)\)/)
   assert.match(shell, /const jumpNav = \{ \.\.\.nav, go: \(id, params, opts\) => jumps\.jump\(\(\) => nav\.go\(id, params, opts\)\) \}/)
 })

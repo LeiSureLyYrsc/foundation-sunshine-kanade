@@ -8,6 +8,7 @@
 #define MyAppURL "@CMAKE_PROJECT_HOMEPAGE_URL@"
 #define MyAppExeName "@CMAKE_PROJECT_NAME@.exe"
 #define MyAppGUIExeName "sunshine-gui.exe"
+#define MyCoreTrayExeName "sunshine-tray.exe"
 #define MySourceDir "@INNO_STAGING_DIR@"
 #define MyIconFile "@CMAKE_SOURCE_DIR@\assets\brand\sunshine.ico"
 #define MyWelcomeBmp "@CMAKE_SOURCE_DIR@\assets\installer\welcome.bmp"
@@ -100,7 +101,7 @@ Name: "chinesesimplified"; MessagesFile: "@CMAKE_SOURCE_DIR@\cmake\packaging\Chi
 ; English custom messages
 english.ComponentApplication=Sunshine main application
 english.ComponentAssets=Required assets (shaders, web UI)
-english.ComponentGUI=Sunshine GUI and tray agent (required)
+english.ComponentGUI=Sunshine Desktop Panel (optional)
 english.ComponentVDD=Foundation Virtual Display (HDR)
 english.ComponentAutostart=Launch on system startup
 english.ComponentFirewall=Add firewall exclusions
@@ -138,11 +139,11 @@ english.MsgOldNSISFailed=The previous installation could not be fully removed.%n
 english.MsgOldNSISStaleRegistry=The previous installation files appear to be gone, but registry entries remain.%nClean up the leftover registry and continue installing?
 english.MsgOldNSISCleanupFailed=Failed to clean up the previous installation registry entries.%nPlease remove HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Sunshine manually and try again.
 english.MsgUpdateBlocked=Sunshine cannot be updated while something is still using its files. The existing installation has not been changed.%n%n%1%n%nClose what is using them and run the installer again.
-english.MsgServiceInstallFailed=Sunshine service could not be installed or verified.%n%nThe files were installed and are kept. Reboot and run "{app}\scripts\install-service.bat" as administrator, or use the repair action in the Sunshine GUI. The installer log in your TEMP folder has the details.
-english.MsgServiceAutostartFailed=Sunshine was installed, but its automatic startup could not be configured or verified. Check the installer log or configure the service in the Sunshine panel.
-english.MsgServiceStartFailed=The Sunshine service was registered, but could not start now. Setup will still apply your automatic startup choice. Check the installer log and try starting the service again from the Sunshine panel.
+english.MsgServiceInstallFailed=Sunshine service could not be installed or verified.%n%nThe files were installed and are kept. Reboot and run "{app}\scripts\install-service.bat" as administrator, or open the local Web UI from the Core tray. The installer log in your TEMP folder has the details.
+english.MsgServiceAutostartFailed=Sunshine was installed, but its automatic startup could not be configured or verified. Check the installer log or configure the service in the Web UI.
+english.MsgServiceStartFailed=The Sunshine service was registered, but could not start now. Setup will still apply your automatic startup choice. Check the installer log and try starting the service again from the Core tray's Web UI action.
 english.MsgDirProtectFailed=The install folder could not be protected from changes by other users, so nothing was installed.%n%nThe service runs the programs in this folder as SYSTEM. Pick a folder on a local NTFS or ReFS drive and run setup again. The installer log in your TEMP folder has the details.
-english.MsgVDDInstallFailed=The virtual display driver could not be installed or verified.%n%nSunshine was installed but has not been started. Review the installer log in your TEMP folder, then use the repair action in the Sunshine GUI.
+english.MsgVDDInstallFailed=The virtual display driver could not be installed or verified.%n%nSunshine was installed but has not been started. Review the installer log in your TEMP folder, then use the repair action in the local Web UI.
 english.MsgUninstallGamepad=Do you want to remove Virtual Gamepad?
 english.MsgUninstallData=Do you want to remove all data in %1?%n(This includes configuration, cover images, and settings)
 english.StatusStoppingService=Stopping Sunshine service...
@@ -151,7 +152,7 @@ english.StatusStoppingProcesses=Stopping running Sunshine processes...
 ; Chinese Simplified custom messages
 chinesesimplified.ComponentApplication=Sunshine 主程序
 chinesesimplified.ComponentAssets=必要资源（着色器、Web UI）
-chinesesimplified.ComponentGUI=Sunshine GUI 与托盘代理（必需）
+chinesesimplified.ComponentGUI=Sunshine 桌面面板（可选）
 chinesesimplified.ComponentVDD=基地虚拟显示器（HDR）
 chinesesimplified.ComponentAutostart=开机自动启动
 chinesesimplified.ComponentFirewall=添加防火墙规则
@@ -208,7 +209,6 @@ Name: "custom"; Description: "{cm:TypeCustom}"; Flags: iscustom
 [Components]
 Name: "application"; Description: "{cm:ComponentApplication}"; Types: recommended full compact custom; Flags: fixed
 Name: "assets"; Description: "{cm:ComponentAssets}"; Types: recommended full compact custom; Flags: fixed
-Name: "gui"; Description: "{cm:ComponentGUI}"; Types: recommended full compact custom; Flags: fixed
 ; Per-component minimum Windows 10 builds (docs/windows-compatibility.md): the VDD packages are UMDF 2.25 / IddCx 1.2
 ; (Windows 10 1803, 17134), usbip-win2 needs Windows 10 1903 (18362). Below that the component is not offered.
 Name: "vdd"; Description: "{cm:ComponentVDD} — {cm:ComponentVDDDesc}"; Types: recommended full; ExtraDiskSpaceRequired: 2097152; MinVersion: 10.0.17134
@@ -258,6 +258,7 @@ Source: "{#MySourceDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignorever
 
 ; Mandatory tools
 Source: "{#MySourceDir}\tools\sunshinesvc.exe"; DestDir: "{app}\tools"; Flags: ignoreversion; Components: application
+Source: "{#MySourceDir}\tools\{#MyCoreTrayExeName}"; DestDir: "{app}\tools"; Flags: ignoreversion skipifsourcedoesntexist; Components: application
 Source: "{#MySourceDir}\tools\qiin-tabtip.exe"; DestDir: "{app}\tools"; Flags: ignoreversion; Components: application
 Source: "{#MySourceDir}\tools\alkaidlab_pyrowave_probe.exe"; DestDir: "{app}\tools"; Flags: ignoreversion; Components: application
 #if @SUNSHINE_MAT_CAPTURE_AVAILABLE@
@@ -307,10 +308,7 @@ Source: "{#MySourceDir}\assets\*"; DestDir: "{app}\assets"; Excludes: "gui\*"; F
 ; show these names as-is.
 Source: "{#MySourceDir}\assets\apps.zh.json"; DestDir: "{app}\assets"; DestName: "apps.json"; Languages: chinesesimplified; Flags: ignoreversion; Components: assets
 
-; Required GUI and user-session tray agent
-Source: "{#MySourceDir}\assets\gui\{#MyAppGUIExeName}"; DestDir: "{app}\assets\gui"; Flags: ignoreversion; Components: gui
-Source: "{#MySourceDir}\assets\gui\alkaidlab-plugin-stylus.dll"; DestDir: "{app}\assets\gui"; Flags: ignoreversion; Components: gui
-Source: "{#MySourceDir}\assets\gui\WebView2Loader.dll"; DestDir: "{app}\assets\gui"; Flags: ignoreversion skipifsourcedoesntexist; Components: gui
+; Optional full desktop Panel and user-session tray agent
 
 ; Helper tools
 Source: "{#MySourceDir}\tools\device-toggler.exe"; DestDir: "{app}\tools"; Flags: ignoreversion; Components: assets
@@ -370,13 +368,11 @@ Source: "{#MySourceDir}\tools\audio-info.exe"; DestDir: "{app}\tools"; Flags: ig
 [Icons]
 ; Start Menu shortcuts
 Name: "{group}\Sunshine"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--shortcut"; IconFilename: "{app}\{#MyAppExeName}"
-Name: "{group}\Sunshine GUI"; Filename: "{app}\assets\gui\{#MyAppGUIExeName}"; IconFilename: "{app}\assets\gui\{#MyAppGUIExeName}"; Components: gui
 Name: "{group}\Sunshine Tools"; Filename: "{app}\tools"; IconFilename: "{app}\{#MyAppExeName}"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 
 ; Desktop shortcuts (optional, controlled by Tasks)
 Name: "{autodesktop}\Sunshine"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--shortcut"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
-Name: "{autodesktop}\Sunshine GUI"; Filename: "{app}\assets\gui\{#MyAppGUIExeName}"; IconFilename: "{app}\assets\gui\{#MyAppGUIExeName}"; Tasks: desktopicon; Components: gui
 
 ; Install dir shortcut
 Name: "{app}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--shortcut"; IconFilename: "{app}\{#MyAppExeName}"
@@ -409,28 +405,13 @@ Filename: "{app}\scripts\autostart-service.bat"; StatusMsg: "{cm:StatusAutostart
 
 ; Finish page actions - user selectable
 Filename: "{cm:DocumentationURL}"; Description: "{cm:FinishOpenDocs}"; Flags: postinstall shellexec runasoriginaluser unchecked nowait skipifsilent
-; Launch the user-session agent with the original desktop token. The GUI then
-; owns and reconciles its HKCU autostart entry from the correct user context.
-;
-; Go through `cmd /c start` instead of pointing Filename at the GUI directly:
-; sunshine-gui.exe carries no requestedExecutionLevel manifest, so Windows
-; treats it as a legacy app and the Program Compatibility Assistant may stamp
-; a RUNASADMIN layer on its path after an earlier crash. CreateProcessAsUser
-; then fails with 740 (ERROR_ELEVATION_REQUIRED) and Inno shows a red
-; "无法执行文件 ... 错误代码 740" box on the finish page, which reads like the
-; whole install failed. cmd.exe never requires elevation, and `start` uses
-; ShellExecute, so a layered GUI just gets a normal UAC prompt instead.
-; WorkingDir has to be spelled out now: Inno derives it from Filename when it
-; is blank, which would hand the GUI {sys} instead of its own directory.
-Filename: "{cmd}"; Parameters: "/c start """" ""{app}\assets\gui\{#MyAppGUIExeName}"""; WorkingDir: "{app}\assets\gui"; Description: "{cm:FinishLaunchGUI}"; Flags: postinstall nowait runhidden skipifsilent runasoriginaluser; Components: gui
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--shortcut"; Description: "{cm:FinishLaunchGUI}"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
 [UninstallRun]
 ; Remove the per-user GUI startup entry before terminating the agent.
-Filename: "{app}\assets\gui\{#MyAppGUIExeName}"; Parameters: "--remove-autostart"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveGUIAutoStart"; Check: FileExists(ExpandConstant('{app}\assets\gui\{#MyAppGUIExeName}'))
 ; Stop running processes first. We force-kill the service binary
 ; (sunshinesvc.exe) here as well, otherwise `sc stop` later may block waiting
 ; on its stop handler — which is the typical "uninstaller appears frozen" symptom.
-Filename: "{sys}\taskkill.exe"; Parameters: "/f /im sunshine-gui.exe"; Flags: runhidden; RunOnceId: "KillGUI"
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im sunshine.exe"; Flags: runhidden; RunOnceId: "KillSunshine"
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im sunshinesvc.exe"; Flags: runhidden; RunOnceId: "KillSunshineSvc"
 ; Stop the GUI first so it cannot recreate the verbs while they are removed.
@@ -455,6 +436,7 @@ Type: files; Name: "{app}\*.old"
 ; A program moved aside by an update that was stopped half way (update-quiesce.ps1 -Park).
 Type: files; Name: "{app}\sunshine.exe.parked"
 Type: files; Name: "{app}\tools\sunshinesvc.exe.parked"
+Type: files; Name: "{app}\tools\sunshine-tray.exe.parked"
 Type: files; Name: "{app}\assets\gui\sunshine-gui.exe.parked"
 ; The marker an update writes after the last Web UI file, and the folder an unfinished update left aside.
 Type: files; Name: "{app}\assets\web\.install-complete"
@@ -1652,6 +1634,7 @@ procedure RecoverParkedImages();
 begin
   RecoverParkedImage('sunshine.exe');
   RecoverParkedImage('tools\sunshinesvc.exe');
+  RecoverParkedImage('tools\sunshine-tray.exe');
   RecoverParkedImage('assets\gui\sunshine-gui.exe');
 end;
 
@@ -1678,6 +1661,7 @@ procedure SettleParkedImages(const Installed: Boolean);
 begin
   SettleParkedImage('sunshine.exe', Installed);
   SettleParkedImage('tools\sunshinesvc.exe', Installed);
+  SettleParkedImage('tools\sunshine-tray.exe', Installed);
   SettleParkedImage('assets\gui\sunshine-gui.exe', Installed);
 end;
 
@@ -2047,7 +2031,6 @@ begin
     if Exec(ExpandConstant('{sys}\net.exe'), 'stop SunshineService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
       ServiceStoppedForUpdate := True;
     Exec(ExpandConstant('{sys}\taskkill.exe'), SunshineKillParameters(), '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im sunshine-gui.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im sunshinesvc.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
   // The old Web UI folder is moved aside now, while a refusal still costs nothing; if it cannot be

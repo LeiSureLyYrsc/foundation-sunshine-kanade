@@ -23,6 +23,10 @@
 #include "src/display_device/display_device.h"
 #include "src/globals.h"
 #include "src/platform/common.h"
+#include "src/utility.h"
+#ifdef __linux__
+  #include <sys/xattr.h>
+#endif
 
 namespace {
   class temporary_clients_config_t {
@@ -30,6 +34,8 @@ namespace {
     temporary_clients_config_t():
         original_path_(config::sunshine.config_file),
         original_clients_(config::get_clients_config()),
+        original_kanade_enabled_(config::nvhttp.kanade_enabled),
+        original_kanade_service_url_(config::nvhttp.kanade_service_url),
         path_(
           std::filesystem::temp_directory_path() /
           ("sunshine_clients_config_test_" + std::to_string(reinterpret_cast<std::uintptr_t>(this)) + ".conf")
@@ -41,6 +47,8 @@ namespace {
     ~temporary_clients_config_t() {
       config::sunshine.config_file = original_path_;
       config::nvhttp.clients = original_clients_;
+      config::nvhttp.kanade_enabled = original_kanade_enabled_;
+      config::nvhttp.kanade_service_url = original_kanade_service_url_;
       std::error_code ignored;
       std::filesystem::remove(path_, ignored);
     }
@@ -53,6 +61,9 @@ namespace {
         std::istreambuf_iterator<char>()
       };
     }
+
+    std::filesystem::path
+    path() const { return path_; }
 
     int
     parse(std::vector<std::string> arguments) const {
@@ -70,9 +81,238 @@ namespace {
   private:
     std::string original_path_;
     std::string original_clients_;
+    bool original_kanade_enabled_;
+    std::string original_kanade_service_url_;
     std::filesystem::path path_;
   };
 }  // namespace
+
+TEST(ConfigRuntime, KanadeServiceUrlAcceptsOnlyHttpsOrigins) {
+  for (const auto *valid : {
+         "https://kanade.example",
+         "https://kanade.example:8443",
+         "https://Example.COM:443",
+         "https://127.0.0.1",
+         "https://[2001:db8::1]:443",
+       }) {
+    EXPECT_TRUE(config::is_valid_kanade_service_url(valid)) << valid;
+  }
+  for (const auto *invalid : {
+         "",
+         "http://kanade.example",
+         "HTTPS://kanade.example",
+         "https://user@kanade.example",
+         "https://user:password@kanade.example",
+         "https://kanade.example/",
+         "https://kanade.example/path",
+         "https://kanade.example?query=1",
+         "https://kanade.example#fragment",
+         "https://kanade.example\\@evil.example",
+         "https://kanade.example:",
+         "https://kanade.example:0",
+         "https://kanade.example:65536",
+         "https://999.2.3.4",
+         "https://kanade.example.",
+         "https://example..com",
+         "https://127.1",
+         "https://0177.0.0.1",
+         "https://0x7f000001",
+         "https://[not-ipv6]",
+         " https://kanade.example",
+       }) {
+    EXPECT_FALSE(config::is_valid_kanade_service_url(invalid)) << invalid;
+  }
+  constexpr char embedded_nul_url[] = "https://kanade.example\0.evil";
+  EXPECT_FALSE(config::is_valid_kanade_service_url(std::string_view { embedded_nul_url, sizeof(embedded_nul_url) - 1 }));
+}
+
+TEST(ConfigRuntime, KanadeSaveRejectsAmbiguousMultilineQuoteEvenWithAValidList) {
+  temporary_clients_config_t temporary_config;
+  const std::string original =
+    "banner = \"multiline\n"
+    "kanade_enabled = true\n"
+    "value\"\n"
+    "apps = [\n"
+    "  { name = \"literal\", kanade_service_url = https://inside.example },\n"
+    "]\n"
+    "sunshine_name = keep\n";
+  std::ofstream(config::sunshine.config_file, std::ios::binary | std::ios::trunc) << original;
+  EXPECT_FALSE(config::save_kanade_config(false, "https://external.example"));
+  EXPECT_EQ(temporary_config.read(), original);
+}
+
+#if !defined(__APPLE__)
+TEST(ConfigRuntime, KanadeSaveDoesNotTouchTargetLikeTextInsideMultilineValues) {
+  temporary_clients_config_t temporary_config;
+  const std::string original =
+    "apps = [\n"
+    "  { name = \"literal text\", kanade_enabled = true },\n"
+    "  # kanade_service_url = https://comment.example\n"
+    "]\n"
+    "sunshine_name = sentinel\n";
+  std::ofstream(config::sunshine.config_file, std::ios::binary | std::ios::trunc) << original;
+  ASSERT_TRUE(config::save_kanade_config(false, "https://new.example"));
+  const auto persisted = temporary_config.read();
+  EXPECT_NE(persisted.find("kanade_enabled = true"), std::string::npos);
+  EXPECT_NE(persisted.find("# kanade_service_url = https://comment.example"), std::string::npos);
+  EXPECT_NE(persisted.find("sunshine_name = sentinel\n"), std::string::npos);
+  const auto parsed = config::parse_config(persisted);
+  EXPECT_EQ(parsed.at("kanade_enabled"), "false");
+  EXPECT_EQ(parsed.at("kanade_service_url"), "https://new.example");
+}
+#endif
+
+#if !defined(__APPLE__)
+TEST(ConfigRuntime, KanadeSavePreservesAnEmptyAssignmentInlineComment) {
+  temporary_clients_config_t temporary_config;
+  std::ofstream(config::sunshine.config_file, std::ios::binary | std::ios::trunc)
+    << "kanade_service_url = # retain empty URL comment\n";
+  ASSERT_TRUE(config::save_kanade_config(false, "https://new.example"));
+  const auto persisted = temporary_config.read();
+  EXPECT_NE(persisted.find("kanade_service_url = https://new.example # retain empty URL comment\n"), std::string::npos);
+  EXPECT_EQ(config::parse_config(persisted).at("kanade_service_url"), "https://new.example");
+}
+#endif
+
+
+#if !defined(__APPLE__)
+TEST(ConfigRuntime, KanadeSettingsAreProtectedFromGenericFullConfigReplacement) {
+  temporary_clients_config_t temporary_config;
+  std::ofstream(config::sunshine.config_file, std::ios::binary | std::ios::trunc)
+    << "kanade_enabled = true\nkanade_service_url = https://trusted.example\nother_key = before\n";
+  ASSERT_TRUE(config::save_kanade_config(true, "https://trusted.example"));
+  EXPECT_TRUE(config::update_full_config({ { "sunshine_name", "replacement" } }));
+  const auto persisted = config::parse_config(temporary_config.read());
+  EXPECT_EQ(persisted.at("kanade_enabled"), "true");
+  EXPECT_EQ(persisted.at("kanade_service_url"), "https://trusted.example");
+}
+#endif
+
+TEST(ConfigRuntime, KanadeSaveFailsClosedOnDuplicateOrMalformedConfig) {
+  temporary_clients_config_t temporary_config;
+  for (const auto &contents : {
+         std::string { "kanade_enabled = false\nkanade_enabled = true\n" },
+         std::string { "kanade_service_url = https://one.example\nkanade_service_url = https://two.example\n" },
+         std::string { "apps = [\nkanade_enabled = true\n" },
+       }) {
+    std::ofstream(config::sunshine.config_file, std::ios::binary | std::ios::trunc) << contents;
+    EXPECT_FALSE(config::save_kanade_config(false, "https://new.example"));
+    EXPECT_EQ(temporary_config.read(), contents);
+    EXPECT_FALSE(config::nvhttp.kanade_enabled);
+    EXPECT_TRUE(config::nvhttp.kanade_service_url.empty());
+  }
+}
+
+#if !defined(__APPLE__)
+TEST(ConfigRuntime, KanadeSaveFailsClosedOnAmbiguousQuotedMultilineValue) {
+  temporary_clients_config_t temporary_config;
+  const std::string original =
+    "banner = \"a multiline\n"
+    "kanade_enabled = true\n"
+    "value\"\n";
+  std::ofstream(config::sunshine.config_file, std::ios::binary | std::ios::trunc) << original;
+  EXPECT_FALSE(config::save_kanade_config(false, "https://new.example"));
+  EXPECT_EQ(temporary_config.read(), original);
+}
+#endif
+
+#ifdef __linux__
+TEST(ConfigRuntime, ExistingKanadeConfigWithUncopyableXattrFailsClosed) {
+  temporary_clients_config_t temporary_config;
+  const auto path = temporary_config.path();
+  constexpr char attribute_name[] = "user.kanade_test";
+  constexpr char attribute_value[] = "sentinel";
+  const auto set_status = ::setxattr(path.c_str(), attribute_name, attribute_value, sizeof(attribute_value) - 1, 0);
+  if (set_status != 0) GTEST_SKIP() << "user xattrs unavailable on test filesystem";
+  const auto original = temporary_config.read();
+  EXPECT_FALSE(config::save_kanade_config(false, "https://kanade.example"));
+  EXPECT_EQ(temporary_config.read(), original);
+  EXPECT_FALSE(config::nvhttp.kanade_enabled);
+  EXPECT_TRUE(config::nvhttp.kanade_service_url.empty());
+}
+#endif
+
+#if !defined(__APPLE__)
+TEST(ConfigRuntime, KanadeSaveChangesOnlyItsAssignmentsAndPreservesComments) {
+  temporary_clients_config_t temporary_config;
+  const auto original =
+    "# retain file header\n"
+    "sunshine_name = keep-me # retain inline comment\n"
+    "kanade_enabled = false # retain setting comment\n"
+    "custom_sentinel = value # retain unknown key\n"
+    "kanade_service_url = https://old.example # retain URL comment\n";
+  std::ofstream(config::sunshine.config_file, std::ios::binary | std::ios::trunc) << original;
+
+  ASSERT_TRUE(config::save_kanade_config(true, "https://kanade.example:8443"));
+  const auto persisted = temporary_config.read();
+  EXPECT_NE(persisted.find("# retain file header\n"), std::string::npos);
+  EXPECT_NE(persisted.find("sunshine_name = keep-me # retain inline comment\n"), std::string::npos);
+  EXPECT_NE(persisted.find("custom_sentinel = value # retain unknown key\n"), std::string::npos);
+  EXPECT_NE(persisted.find("kanade_enabled = true # retain setting comment\n"), std::string::npos);
+  EXPECT_NE(persisted.find("kanade_service_url = https://kanade.example:8443 # retain URL comment\n"), std::string::npos);
+  EXPECT_TRUE(config::nvhttp.kanade_enabled);
+  EXPECT_EQ(config::nvhttp.kanade_service_url, "https://kanade.example:8443");
+  const auto reparsed = config::parse_config(persisted);
+  EXPECT_EQ(reparsed.at("kanade_enabled"), "true");
+  EXPECT_EQ(reparsed.at("kanade_service_url"), "https://kanade.example:8443");
+  EXPECT_EQ(reparsed.at("custom_sentinel"), "value");
+
+  ASSERT_TRUE(config::save_kanade_config(false, ""));
+  const auto disabled = config::parse_config(temporary_config.read());
+  EXPECT_EQ(disabled.at("kanade_enabled"), "false");
+  EXPECT_FALSE(disabled.contains("kanade_service_url"));
+  EXPECT_FALSE(config::nvhttp.kanade_enabled);
+  EXPECT_TRUE(config::nvhttp.kanade_service_url.empty());
+}
+#endif
+
+TEST(ConfigRuntime, KanadeSaveFailureDoesNotClaimSuccessOrCreatePartialFile) {
+  temporary_clients_config_t temporary_config;
+  const auto before = temporary_config.read();
+  const auto missing_path = (temporary_config.path().parent_path() / (temporary_config.path().filename().string() + "-missing-parent") / "sunshine.conf").string();
+  config::sunshine.config_file = missing_path;
+  EXPECT_FALSE(config::save_kanade_config(true, "https://kanade.example"));
+  EXPECT_FALSE(std::filesystem::exists(missing_path));
+  EXPECT_FALSE(config::nvhttp.kanade_enabled);
+  EXPECT_TRUE(config::nvhttp.kanade_service_url.empty());
+  config::sunshine.config_file = temporary_config.path().string();
+  const auto before_symlink = temporary_config.read();
+  const auto symlink = temporary_config.path().string() + ".symlink";
+  std::error_code symlink_error;
+  std::filesystem::create_symlink(temporary_config.path(), symlink, symlink_error);
+  if (!symlink_error) {
+    auto cleanup_symlink = util::fail_guard([&] { std::error_code ignored; std::filesystem::remove(symlink, ignored); });
+    config::sunshine.config_file = symlink;
+    EXPECT_FALSE(config::save_kanade_config(true, "https://kanade.example"));
+    config::sunshine.config_file = temporary_config.path().string();
+    EXPECT_EQ(temporary_config.read(), before_symlink);
+  }
+  else {
+    GTEST_SKIP() << "symlinks unavailable on this test filesystem";
+  }
+  const auto alias = temporary_config.path().string() + ".alias";
+  std::error_code link_error;
+  std::filesystem::create_hard_link(temporary_config.path(), alias, link_error);
+  if (link_error) GTEST_SKIP() << "hard links unavailable on this test filesystem";
+  auto cleanup_alias = util::fail_guard([&] { std::error_code ignored; std::filesystem::remove(alias, ignored); });
+  EXPECT_FALSE(config::save_kanade_config(true, "https://kanade.example"));
+  EXPECT_EQ(temporary_config.read(), before);
+  EXPECT_FALSE(config::nvhttp.kanade_enabled);
+  EXPECT_TRUE(config::nvhttp.kanade_service_url.empty());
+}
+
+#ifdef __linux__
+TEST(ConfigRuntime, KanadeAtomicReplacePreservesConfigFileMode) {
+  temporary_clients_config_t temporary_config;
+  std::filesystem::permissions(
+    temporary_config.path(),
+    std::filesystem::perms::owner_read | std::filesystem::perms::owner_write | std::filesystem::perms::group_read,
+    std::filesystem::perm_options::replace);
+  const auto expected = std::filesystem::status(temporary_config.path()).permissions();
+  ASSERT_TRUE(config::save_kanade_config(false, "https://kanade.example"));
+  EXPECT_EQ(std::filesystem::status(temporary_config.path()).permissions(), expected);
+}
+#endif
 
 TEST(ConfigRuntime, VpeSwitchPersistsAndCanBeDisabledWithoutChangingOtherAmdSettings) {
   temporary_clients_config_t temporary_config;

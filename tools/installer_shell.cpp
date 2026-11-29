@@ -677,31 +677,13 @@ namespace {
                                  "\",\"seq\":2,\"phase\":\"engine\",\"state\":\"running\",\"result_code\":0,\"message_key\":\"EngineStarted\"}\n");
     DWORD code = 1;
     if (!run_engine(engine, log_path, g_run.directory, id, &code)) code = 101;
-    // The Panel runs on WebView2. A successful install on a machine without the Runtime fetches Microsoft's Evergreen
-    // Bootstrapper from its fixed link, checks its Authenticode signature (Microsoft Corporation) and runs it: the installer
-    // does not carry the bootstrapper. A failure (offline, a proxy, a bad signature, the bootstrapper failing) is never an
-    // install failure: it is recorded in the events and in install-result.json with the reason and the manual download link,
-    // and the Panel reports the missing Runtime when it starts.
-    std::string webview2_fields;
-    if (code == 0 || code == 3010) {
-      const auto progress = [&](std::string_view what) {
-        append_event(g_run.events, "{\"schema\":1,\"run\":\"" + id_utf8 + "\",\"seq\":5,\"phase\":\"webview2\",\"state\":\"running\",\"result_code\":0,\"message_key\":\"WebView2" +
-                                     (what == "download" ? "Download" : "Install") + "\"}\n");
-      };
-      const auto wv2 = installer_webview2::ensure_runtime(webview2_steps(g_run.directory, progress));
-      webview2_fields = installer_webview2::result_fields(wv2);
-      if (wv2.what != installer_webview2::outcome::already_installed) {
-        append_event(g_run.events, "{\"schema\":1,\"run\":\"" + id_utf8 + "\",\"seq\":6,\"phase\":\"webview2\",\"state\":\"" +
-                                     (installer_webview2::runtime_available(wv2.what) ? "done" : "failed") + "\",\"result_code\":" + std::to_string(wv2.code) +
-                                     ",\"message_key\":\"WebView2Runtime-" + std::string(installer_webview2::outcome_word(wv2.what)) + "\"}\n");
-      }
-    }
+    // The setup renderer has a native fallback. Core does not need a WebView2 runtime.
     const auto state = installer_state::classify_exit_code(code);
     const std::string state_name(installer_state::name(state));
     // A failed install names its step and a code word; the host reports it at its next start (a retry that worked, or an install that got as far as the host).
     const std::string failure = installer_failure::is_failure_state(state_name) ? installer_failure::result_fields(installer_failure::step::engine, code) : std::string {};
     const std::string result = "{\"schema\":1,\"run\":\"" + id_utf8 + "\",\"state\":\"" + state_name +
-                               "\",\"result_code\":" + std::to_string(code) + failure + webview2_fields + "}\n";
+                               "\",\"result_code\":" + std::to_string(code) + failure + "}\n";
     write_text_atomic(g_run.result, result);
     // The decision to show the restart page, in the log: only an engine exit of 3010 asks for it.
     append_event(g_run.events, "{\"schema\":1,\"run\":\"" + id_utf8 +

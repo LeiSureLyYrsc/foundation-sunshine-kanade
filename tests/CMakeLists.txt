@@ -831,6 +831,12 @@ if (WIN32)
 endif ()
 add_test(NAME tray_state_unit_tests COMMAND tray_state_unit_tests)
 
+add_executable(webui_port_unit_tests ${CMAKE_SOURCE_DIR}/tests/unit/test_webui_port.cpp)
+target_include_directories(webui_port_unit_tests PRIVATE "${CMAKE_SOURCE_DIR}")
+target_link_libraries(webui_port_unit_tests PRIVATE gtest_main sunshine_project_options sunshine_coverage)
+set_target_properties(webui_port_unit_tests PROPERTIES CXX_STANDARD 23)
+add_test(NAME webui_port_unit_tests COMMAND webui_port_unit_tests)
+
 # 启动画面: the stage vocabulary, the launcher status file and the rules that end the splash are pure.
 add_executable(launch_splash_unit_tests
         ${CMAKE_SOURCE_DIR}/src/launch_splash/launch_splash_model.cpp

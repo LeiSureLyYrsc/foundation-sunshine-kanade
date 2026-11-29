@@ -16,11 +16,13 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
 #include "src/crash/crash.h"
 #include "src/config_session_binding.h"
+#include "src/tray/webui_port.h"
 #include "sunshinesvc_lifecycle.h"
 #include "sunshinesvc_log.h"
 #include "sunshinesvc_state.h"
@@ -242,6 +244,14 @@ FindActiveUserSessionId() {
 std::wstring
 InstallDirectory();
 
+std::uint16_t
+ConfiguredWebUiPort() {
+  const auto config_path = std::filesystem::path(InstallDirectory()) / L"config" / L"sunshine.conf";
+  std::ifstream input(config_path, std::ios::binary);
+  const std::string contents { std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> {} };
+  return tray_webui_port::from_config_text(contents);
+}
+
 config_session_binding::mode_e
 session_binding_mode() {
   const std::filesystem::path config_path = std::filesystem::path(InstallDirectory()) / L"config" / L"sunshine.conf";
@@ -319,8 +329,19 @@ ResolveGuiAgentPath(std::wstring &gui_directory, std::wstring &gui_path) {
   }
 
   const auto install_directory = service_path.substr(0, install_separator);
+#if defined(SUNSHINE_ENABLE_GUI_AGENT) && SUNSHINE_ENABLE_GUI_AGENT
   gui_directory = install_directory + L"\\assets\\gui";
   gui_path = gui_directory + L"\\sunshine-gui.exe";
+#else
+#if defined(SUNSHINE_ENABLE_TRAY) && SUNSHINE_ENABLE_TRAY
+  gui_directory = install_directory + L"\\tools";
+  gui_path = gui_directory + L"\\sunshine-tray.exe";
+#else
+  gui_directory.clear();
+  gui_path.clear();
+  return ERROR_FILE_NOT_FOUND;
+#endif
+#endif
   const auto gui_attributes = GetFileAttributesW(gui_path.c_str());
   if (gui_attributes == INVALID_FILE_ATTRIBUTES) {
     return GetLastError();
@@ -358,7 +379,8 @@ OpenExistingGuiAgent(DWORD console_session_id, const std::wstring &gui_path, DWO
   }
 
   while (true) {
-    if (_wcsicmp(entry.szExeFile, L"sunshine-gui.exe") == 0 && entry.th32ProcessID != exclude_process_id) {
+    const auto expected_name = std::filesystem::path(gui_path).filename().wstring();
+    if (_wcsicmp(entry.szExeFile, expected_name.c_str()) == 0 && entry.th32ProcessID != exclude_process_id) {
       DWORD session_id = 0;
       if (ProcessIdToSessionId(entry.th32ProcessID, &session_id) && session_id == console_session_id) {
         auto candidate = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
@@ -437,7 +459,14 @@ AcquireGuiAgent(DWORD console_session_id, GuiAgentProcess &agent, bool &attached
     return error;
   }
 
-  auto command = L"\"" + gui_path + L"\" --hidden";
+  auto command = L"\"" + gui_path + L"\"";
+#if defined(SUNSHINE_ENABLE_GUI_AGENT) && SUNSHINE_ENABLE_GUI_AGENT
+  command += L" --hidden";
+#elif defined(SUNSHINE_ENABLE_TRAY) && SUNSHINE_ENABLE_TRAY
+  command += L" --webui-port=" + std::to_wstring(ConfiguredWebUiPort());
+#else
+  // No tray agent is configured.
+#endif
   std::vector<wchar_t> command_line(command.begin(), command.end());
   command_line.push_back(L'\0');
 

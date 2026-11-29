@@ -159,7 +159,7 @@ macOS 也可使用 [Moonlight V+ for PC](https://github.com/qiin2333/moonlight-q
      <img src="assets/readme/step-installer.webp" width="560" alt="安装器：选择组件">
    </picture>
 
-3. 安装完成后打开 Foundation Sunshine 桌面控制面板，按新手向导选择语言、显卡和显示器。有物理屏幕时可先选择它；没有物理显示器时，先检查安装时是否已安装虚拟显示器驱动；需要补装时打开 GUI 的基地显示器设置，再选择基地显示器。
+3. 使用本分支的独立 Core 包时，从托盘打开 **Web 面板**。桌面 FoundationGUI 是可选客户端；关闭面板不应中断 Core 或正在进行的串流。下列桌面向导截图适用于提供该向导的版本，不是 Core 的安装前置条件。
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/step-wizard-language-dark.webp">
@@ -171,8 +171,8 @@ macOS 也可使用 [Moonlight V+ for PC](https://github.com/qiin2333/moonlight-q
      <img src="assets/readme/step-wizard-display.webp" width="560" alt="新手向导：显卡与显示器">
    </picture>
 
-4. （**可选，不推荐**）若你更喜欢 WebUI 体验，在这台电脑的浏览器打开 [https://localhost:47990](https://localhost:47990)。如果浏览器提示证书不受信任，确认地址是这台电脑的 `https://localhost:47990` 后，通过浏览器“高级”或“更多选项”中的继续访问选项打开。
-5. 首次使用按页面提示创建用户名和密码，未来可以使用它们登录 WebUI 管理界面。
+4. 也可以在 Core 所在电脑直接打开 [https://localhost:47990](https://localhost:47990)。这是**默认管理端口**，不是串流端口。连接另一台 Core 时，使用它实际配置的 HTTPS 地址和管理端口，并核实证书和主机身份；不要关闭证书验证或为了远程面板向公网转发管理端口。
+5. 首次从本机按页面提示创建 **Core 管理账号**。侧栏「在线模式」中的 **Kanade 账号**属于另一项服务：在 Kanade 自己的 HTTPS 页面登录。退出该账号、完成网页登录、授权使用一台设备、完成 Sunshine 原生 PIN 配对是不同的操作。只用局域网串流不需要 Kanade 账号。
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/step-account-dark.webp">

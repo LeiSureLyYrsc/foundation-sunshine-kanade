@@ -49,6 +49,8 @@ INSTALLER = [
     "tools/installer*", "tools/append_installer_payload.py", "cmake/packaging/*", "scripts/*installer*",
     "scripts/build-setup-ui.ps1", "scripts/fetch-setup-ui.ps1", "scripts/fetch-paired-gui.ps1", "scripts/generate-checksums.ps1",
     "src_assets/common/sunshine-control-panel", ".github/workflows/build-pinned-panel.yml",
+    "src/tray/webui_port.h", "tests/unit/test_webui_port.cpp", "tools/sunshine_tray.cpp",
+    "src_assets/windows/misc/migration/update-quiesce.ps1", "tools/sunshinesvc.cpp",
     "scripts/ci/panel-version.txt", "scripts/ci/build-pinned-panel*", "scripts/ci/verify-packaged-panel*",
     "scripts/ci/test-installer-silent.ps1", ".github/actions/test-installer-silent/*",
 ]

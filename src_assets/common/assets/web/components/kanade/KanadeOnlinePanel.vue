@@ -11,8 +11,7 @@
         <template #trail><MChip :tone="row.tone" :icon="row.icon">{{ rowText(row) }}</MChip></template>
       </MItem>
     </MGroup>
-    <!-- Intents only: the page that shows this panel runs what it can; the companion and the User Center are separate
-         programs, so their rows stay disabled until the shell gives a trusted handler for them. -->
+    <!-- Account login is a distinct, validated link rendered by OnlineMode. This list contains only host actions. -->
     <MGroup class="kanade-online__actions">
       <MItem
         v-for="action in actions"
@@ -27,8 +26,7 @@
         @click="emitAction(action)"
       />
     </MGroup>
-    <!-- Where each of the two ways in is: the cloud request is answered in the companion, the native PIN is entered in
-         Foundation, and this panel only reads — so the two entries above are ways in, not approvals. -->
+    <!-- The companion handles Kanade account activity; the native PIN is entered in Foundation. -->
     <MFooter>{{ T.panel.description }} {{ T.note.scope }}</MFooter>
     <MFooter>{{ supported ? T.note.per_connection : T.note.absence }}</MFooter>
     <p class="kanade-online__live" role="status" aria-live="polite" aria-atomic="true">{{ liveText }}</p>
@@ -50,12 +48,12 @@ const props = defineProps({
   busy: { type: Boolean, default: false },
   /** The language the panel speaks: Chinese for a Chinese locale, English for every other one. */
   locale: { type: String, default: 'en' },
-  /** What the shell can actually open (`companion`, `userCenter`); an entry without one is disabled, never faked. */
+  /** Trusted Core actions, if the shell has any. */
   handlers: { type: Object, default: () => ({}) },
 })
 const emit = defineEmits(['action'])
 
-const ACTION_ICONS = Object.freeze({ refresh: 'refresh', companion: 'terminal', user_center: 'public', native_pin: 'dialpad' })
+const ACTION_ICONS = Object.freeze({ refresh: 'refresh', native_pin: 'dialpad' })
 
 const T = computed(() => kanadeOnlineTexts(props.locale))
 const presence = computed(() => String(props.state?.presence || 'unavailable'))
