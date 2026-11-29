@@ -1315,6 +1315,10 @@ jobs:
           $tray = Start-Process -FilePath 'build/tools/sunshine-tray.exe' -ArgumentList '--check-icon' -PassThru -Wait
           if ($tray.ExitCode -ne 0) { throw "Tray resource smoke failed: $($tray.ExitCode)" }
 
+      - name: Tray CMake resource fixture
+        shell: pwsh
+        run: python -B -m unittest discover -s scripts/ci -p test_native_core_tray.py
+
       # The display and audio helpers are about 1 MB of code with either compiler. A build that links the wrong library into
       # them (Clang/LLD once loaded the Asio/Beast/OpenSSL object: 5 MB of code) is caught here, not by a reader of the package size.
       - name: Check helper executable sizes

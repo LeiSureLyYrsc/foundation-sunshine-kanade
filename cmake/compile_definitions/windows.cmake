@@ -67,6 +67,10 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_G
     add_definitions(-D_ALLOW_COROUTINE_ABI_MISMATCH)
 endif()
 
+# Both tools/sunshine_tray.rc and windows.rc consume this path. Child
+# directories inherit variables when add_subdirectory is evaluated.
+include("${CMAKE_CURRENT_LIST_DIR}/windows_icon.cmake")
+
 # extra tools/binaries for audio/display devices
 add_subdirectory(tools)  # todo - this is temporary, only tools for Windows are needed, for now
 
@@ -157,11 +161,6 @@ file(GLOB_RECURSE AMF_SOURCES CONFIGURE_DEPENDS
 
 # vigem
 include_directories(SYSTEM "${CMAKE_SOURCE_DIR}/third-party/ViGEmClient/include")
-
-# sunshine icon
-if(NOT DEFINED SUNSHINE_ICON_PATH)
-    set(SUNSHINE_ICON_PATH "${CMAKE_SOURCE_DIR}/assets/brand/sunshine.ico")
-endif()
 
 configure_file("${CMAKE_SOURCE_DIR}/src/platform/windows/windows.rc.in" windows.rc @ONLY)
 

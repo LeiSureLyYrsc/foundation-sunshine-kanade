@@ -1,5 +1,8 @@
 """Source contracts for the user-session tray; no SCM or Explorer interaction."""
 from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -7,6 +10,43 @@ TRAY = (ROOT / 'tools/sunshine_tray.cpp').read_text(encoding='utf-8')
 
 
 class NativeCoreTray(unittest.TestCase):
+    def test_shared_icon_is_resolved_before_entering_tools(self):
+        parent = (ROOT / 'cmake/compile_definitions/windows.cmake').read_text(encoding='utf-8')
+        self.assertLess(parent.index('include("${CMAKE_CURRENT_LIST_DIR}/windows_icon.cmake")'), parent.index('add_subdirectory(tools)'))
+        self.assertEqual((ROOT / 'assets/brand/sunshine.ico').read_bytes()[:4], b'\x00\x00\x01\x00')
+
+    @unittest.skipUnless(shutil.which('cmake'), 'cmake not on PATH (runs on CI)')
+    def test_rc_generated_in_tools_directory(self):
+        # A language-free fixture: actual CMake directory inheritance and template
+        # expansion, without configuring Sunshine dependencies or compiling a PE.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tools = root / 'tools'
+            tools.mkdir()
+            icon = root / 'assets/brand/sunshine.ico'
+            icon.parent.mkdir(parents=True)
+            shutil.copyfile(ROOT / 'assets/brand/sunshine.ico', icon)
+            override = root / 'custom icon.ico'
+            shutil.copyfile(icon, override)
+            module = (ROOT / 'cmake/compile_definitions/windows_icon.cmake').as_posix()
+            (root / 'CMakeLists.txt').write_text(f'cmake_minimum_required(VERSION 3.25)\nproject(tray_fixture NONE)\ninclude("{module}")\nadd_subdirectory(tools)\n')
+            shutil.copyfile(ROOT / 'tools/sunshine_tray.rc.in', tools / 'sunshine_tray.rc.in')
+            child = (ROOT / 'tools/CMakeLists.txt').read_text(encoding='utf-8')
+            rule = next(line.strip() for line in child.splitlines() if line.strip().startswith('configure_file(sunshine_tray.rc.in '))
+            (tools / 'CMakeLists.txt').write_text(rule + '\n')
+            for name, value in [('default', None), ('override', override), ('missing', root / 'gone.ico')]:
+                with self.subTest(name=name):
+                    build = root / name
+                    cmd = ['cmake', '-S', str(root), '-B', str(build)]
+                    if value: cmd.append(f'-DSUNSHINE_ICON_PATH={value.as_posix()}')
+                    result = subprocess.run(cmd, capture_output=True, text=True)
+                    if name == 'missing':
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn('SUNSHINE_ICON_PATH', result.stderr)
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual((build / 'tools/sunshine_tray.rc').read_text().strip(), f'1 ICON "{(value or icon).as_posix()}"')
+
     def test_brand_resource_is_built_and_loaded_from_this_executable(self):
         self.assertIn('sunshine_tray.rc', (ROOT / 'tools/CMakeLists.txt').read_text(encoding='utf-8'))
         self.assertIn('1 ICON "@SUNSHINE_ICON_PATH@"', (ROOT / 'tools/sunshine_tray.rc.in').read_text())
