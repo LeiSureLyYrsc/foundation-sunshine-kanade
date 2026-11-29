@@ -14,6 +14,12 @@ Do not delete token files or change the config directory's ACL to distinguish
 the cases. Verify the corrected Core in a fresh portable tree as a normal user
 before migrating existing state.
 
+In non-SYSTEM mode the publisher creates its token with its own user SID as
+owner. An `InspectExistingTarget(owner)` error means an existing file does
+not belong to that publisher. Retrying as administrator is not a repair.
+Keep the portable config directory inaccessible to untrusted writers: the
+file metadata check is not a transaction against concurrent path changes.
+
 Record `stage` and `win32_error` from Core in an isolated candidate run. For
 `MoveFileExW`, code `32` is a sharing violation and code `5` is access denied.
 The latter can have several causes. The additional warning about possible

@@ -7,11 +7,12 @@
  * user rather than inheriting an installation-directory default
  * [ds5-ms-acl-20261107] [ds5-ms-set-entries-acl-20261107]. For a non-SYSTEM
  * local-token publisher only, the user ACE also grants DELETE so the publisher
- * can atomically rename its own file; SYSTEM-published GUI access and other
- * restricted files remain read-only. The Windows file is created with that
- * descriptor and replaced atomically using the documented
- * file APIs [ds5-ms-createfilew-20261107] [ds5-ms-movefileexw-20261107]. POSIX
- * files use owner-only mode bits [ds5-posix-chmod-20261107]. The value is
+ * can atomically rename its own file. That file is explicitly owned by its
+ * TokenUser SID and an OWNER RIGHTS deny prevents implicit owner WRITE_DAC;
+ * SYSTEM-published GUI access and other restricted files remain read-only. The
+ * Windows file is created with that descriptor and replaced atomically using
+ * the documented file APIs [ds5-ms-createfilew-20261107] [ds5-ms-movefileexw-20261107].
+ * POSIX files use owner-only mode bits [ds5-posix-chmod-20261107]. The value is
  * compared with OpenSSL's constant-time primitive
  * [ds5-openssl-crypto-memcmp-20261107]. A named pipe was considered, but its
  * documented default grants Everyone read access, so this file uses an
@@ -98,9 +99,11 @@ namespace confighttp::local_auth_token {
       std::vector<BYTE> system_sid_storage;
       std::vector<BYTE> administrators_sid_storage;
       std::vector<BYTE> user_sid_storage;
+      std::vector<BYTE> owner_rights_sid_storage;
       PSID system_sid = nullptr;
       PSID administrators_sid = nullptr;
       PSID user_sid = nullptr;
+      PSID owner_rights_sid = nullptr;
       PACL acl = nullptr;
 
       security_material_t() = default;
@@ -190,10 +193,10 @@ namespace confighttp::local_auth_token {
       }
 
       std::vector<EXPLICIT_ACCESSW> entries;
-      const auto add_entry = [&entries](PSID sid, DWORD permissions) {
+      const auto add_entry = [&entries](PSID sid, DWORD permissions, ACCESS_MODE access_mode = SET_ACCESS) {
         EXPLICIT_ACCESSW entry {};
         entry.grfAccessPermissions = permissions;
-        entry.grfAccessMode = SET_ACCESS;
+        entry.grfAccessMode = access_mode;
         entry.grfInheritance = NO_INHERITANCE;
         entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
         entry.Trustee.ptstrName = reinterpret_cast<LPWSTR>(sid);
@@ -210,6 +213,29 @@ namespace confighttp::local_auth_token {
         // to other restricted files written through this helper.
         const DWORD user_permissions = GENERIC_READ | (local_token && !identity.system ? DELETE : 0);
         add_entry(material.user_sid, user_permissions);
+      }
+      if (local_token && !identity.system) {
+        // S-1-3-4 is the OWNER RIGHTS trustee. The ACE suppresses the file
+        // owner's implicit WRITE_DAC grant while leaving its explicit narrow
+        // read/delete permissions intact.
+        material.owner_rights_sid_storage.resize(GetSidLengthRequired(1));
+        material.owner_rights_sid = material.owner_rights_sid_storage.data();
+        SID_IDENTIFIER_AUTHORITY creator_authority { { 0, 0, 0, 0, 0, 3 } };
+        if (!InitializeSid(material.owner_rights_sid, &creator_authority, 1)) {
+          const auto error = GetLastError();
+          log_win32_failure(file_kind, "InitializeSid(OWNER RIGHTS)", error);
+          return false;
+        }
+        *GetSidSubAuthority(material.owner_rights_sid, 0) = 4;
+        if (!IsValidSid(material.owner_rights_sid)) {
+          log_win32_failure(file_kind, "InitializeSid(OWNER RIGHTS)", ERROR_INVALID_SID);
+          return false;
+        }
+        // Making the publisher the explicit owner avoids Administrators
+        // becoming owner for elevated processes. OWNER RIGHTS suppresses the
+        // usual implicit WRITE_DAC owner right, keeping the file ACL immutable
+        // to the publisher while leaving its explicit read/delete ACE intact.
+        add_entry(material.owner_rights_sid, WRITE_DAC, DENY_ACCESS);
       }
 
       const auto acl_error = SetEntriesInAclW(static_cast<ULONG>(entries.size()), entries.data(), nullptr, &material.acl);
@@ -240,7 +266,72 @@ namespace confighttp::local_auth_token {
         log_win32_failure(file_kind, "SetSecurityDescriptorControl", error);
         return false;
       }
+      if (local_token && !identity.system) {
+        // Elevated interactive processes often have BUILTIN\\Administrators
+        // as their default file owner. Pin new portable token files to the
+        // actual TokenUser SID so this same publisher can safely rotate them.
+        if (!material.user_sid || !SetSecurityDescriptorOwner(material.descriptor, material.user_sid, FALSE)) {
+          const auto error = GetLastError();
+          log_win32_failure(file_kind, "SetSecurityDescriptorOwner", error);
+          return false;
+        }
+      }
       return true;
+    }
+
+    enum class local_token_target_t {
+      missing,
+      trusted_existing,
+      rejected,
+    };
+
+    local_token_target_t
+    inspect_local_token_target(const std::filesystem::path &path, const user_identity_t &identity, const char *file_kind) {
+      // Do not follow a final reparse point. A missing destination is handled
+      // separately so publication can use a no-replace move and fail safely
+      // if another file appears after this check.
+      const auto handle = CreateFileW(path.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+      if (handle == INVALID_HANDLE_VALUE) {
+        const auto error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND) return local_token_target_t::missing;
+        log_win32_failure(file_kind, "InspectExistingTarget(CreateFileW)", error);
+        return local_token_target_t::rejected;
+      }
+      const auto close = util::fail_guard([&] { CloseHandle(handle); });
+
+      BY_HANDLE_FILE_INFORMATION info {};
+      if (!GetFileInformationByHandle(handle, &info)) {
+        const auto error = GetLastError();
+        log_win32_failure(file_kind, "InspectExistingTarget(GetFileInformationByHandle)", error);
+        return local_token_target_t::rejected;
+      }
+      if (GetFileType(handle) != FILE_TYPE_DISK || info.nNumberOfLinks != 1 || info.dwFileAttributes == INVALID_FILE_ATTRIBUTES ||
+          (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))) {
+        log_win32_failure(file_kind, "InspectExistingTarget(file type)", ERROR_INVALID_DATA);
+        return local_token_target_t::rejected;
+      }
+
+      PSID owner = nullptr;
+      PSECURITY_DESCRIPTOR descriptor = nullptr;
+      const auto owner_result = GetSecurityInfo(handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
+        &owner, nullptr, nullptr, nullptr, &descriptor);
+      const auto release = util::fail_guard([&] { if (descriptor) LocalFree(descriptor); });
+      if (owner_result != ERROR_SUCCESS || !owner) {
+        log_win32_failure(file_kind, "InspectExistingTarget(GetSecurityInfo)", owner_result);
+        return local_token_target_t::rejected;
+      }
+
+      // This preflight is intentionally limited to portable (non-SYSTEM)
+      // publication. Its path-based owner check is not atomic with MoveFileExW;
+      // the config directory must remain trusted against concurrent writers.
+      // The SYSTEM publication path keeps its existing service semantics.
+      if (identity.sid.empty() || !IsValidSid(owner) || !EqualSid(owner, const_cast<BYTE *>(identity.sid.data()))) {
+        log_win32_failure(file_kind, "InspectExistingTarget(owner)", ERROR_ACCESS_DENIED);
+        return local_token_target_t::rejected;
+      }
+      return local_token_target_t::trusted_existing;
     }
 
     bool
@@ -273,6 +364,16 @@ namespace confighttp::local_auth_token {
       if (token.size() > (std::numeric_limits<DWORD>::max)()) {
         log_win32_failure(file_kind, "WriteFile(size)", ERROR_FILE_TOO_LARGE);
         return false;
+      }
+
+      bool replace_existing = true;
+      if (local_token && !identity.system) {
+        const auto target = inspect_local_token_target(path, identity, file_kind);
+        if (target == local_token_target_t::rejected) return false;
+        // For a genuinely absent target, do not replace a file that races us
+        // into the destination after inspection. Existing-file owner checks
+        // remain a path-based check and cannot be made atomic with MoveFileExW.
+        replace_existing = target == local_token_target_t::trusted_existing;
       }
 
       SECURITY_ATTRIBUTES attributes {
@@ -314,7 +415,8 @@ namespace confighttp::local_auth_token {
         ok = false;
       }
       if (ok) {
-        if (MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+        const DWORD move_flags = MOVEFILE_WRITE_THROUGH | (replace_existing ? MOVEFILE_REPLACE_EXISTING : 0);
+        if (MoveFileExW(temporary.c_str(), path.c_str(), move_flags)) return true;
         const auto error = GetLastError();
         log_win32_failure(file_kind, "MoveFileExW", error);
         if (local_token && error == ERROR_ACCESS_DENIED && has_administrators_owner(path, material.administrators_sid)) {
