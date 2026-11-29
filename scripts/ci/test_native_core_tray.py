@@ -1,5 +1,6 @@
 """Source contracts for the user-session tray; no SCM or Explorer interaction."""
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -45,7 +46,11 @@ class NativeCoreTray(unittest.TestCase):
                         self.assertIn('SUNSHINE_ICON_PATH', result.stderr)
                     else:
                         self.assertEqual(result.returncode, 0, result.stderr)
-                        self.assertEqual((build / 'tools/sunshine_tray.rc').read_text().strip(), f'1 ICON "{(value or icon).as_posix()}"')
+                        resource = (build / 'tools/sunshine_tray.rc').read_text().strip()
+                        entry = re.fullmatch(r'1 ICON "([^"\r\n]+)"', resource)
+                        self.assertIsNotNone(entry, resource)
+                        # CMake can expand the Windows 8.3 alias of the temp directory.
+                        self.assertTrue((value or icon).samefile(entry.group(1)), resource)
 
     def test_brand_resource_is_built_and_loaded_from_this_executable(self):
         self.assertIn('sunshine_tray.rc', (ROOT / 'tools/CMakeLists.txt').read_text(encoding='utf-8'))
