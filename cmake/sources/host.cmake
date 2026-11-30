@@ -46,6 +46,8 @@ set(SUNSHINE_HOST_SOURCES
     src/client_family.cpp src/client_family.h
     src/client_fingerprint.cpp src/client_fingerprint.h
     src/config.cpp src/config.h
+    src/kanade/host_connector.cpp src/kanade/host_connector.h
+    src/kanade/host_protocol.h src/kanade/host_windows.cpp src/kanade/host_windows.h
     src/entry_handler.cpp src/entry_handler.h
     src/endpoint_refresh.h
     src/file_handler.cpp src/file_handler.h

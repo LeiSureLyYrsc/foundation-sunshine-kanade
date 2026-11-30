@@ -51,26 +51,49 @@
       </MSection>
 
       <MSection :title="T.settings.setupTitle">
-        <p>{{ T.settings.setupCommand }}</p>
-        <pre class="kanade-setup-command"><code>python -m kanade.companion --foundation-config "sunshine.conf"</code></pre>
-        <p>{{ T.settings.setupEnroll }}</p>
+        <MButton variant="tonal" :disabled="hostBusy" @click="refreshHost">{{ T.action.refresh }}</MButton>
+        <p role="status">{{ hostBusy ? T.settings.hostBusy : T.hostPhase[host.phase] }}</p>
+        <MBanner v-if="hostError" tone="error">{{ T.settings.hostFailure }}</MBanner>
+        <template v-if="savedEnabled && savedServiceUrl && host.enabled">
+          <MButton v-if="host.phase === 'consent_required' && httpAccount" :disabled="hostBusy" @click="askHost('consent-http')">{{ T.settings.allowHttp }}</MButton>
+          <MButton v-if="host.phase === 'unbound'" :disabled="hostBusy" @click="runHost('prepare')">{{ T.settings.prepare }}</MButton>
+          <template v-if="host.phase === 'prepared' && host.publicKey">
+            <p>{{ T.settings.submitKey }}</p>
+            <p><strong>{{ T.settings.publicKey }}</strong> <code class="kanade-key">{{ host.publicKey }}</code></p>
+            <MButton variant="tonal" @click="copyKey">{{ T.settings.copyKey }}</MButton>
+            <span role="status">{{ copyNotice }}</span>
+            <form @submit.prevent="bindHost">
+              <MFieldItem v-model="bindingCode" :label="T.settings.bindingCode" autocomplete="off" :disabled="hostBusy" />
+              <MButton type="submit" :disabled="hostBusy || !bindingCode.trim()">{{ T.settings.bind }}</MButton>
+            </form>
+          </template>
+          <p v-if="host.deviceCode && ['offline', 'online'].includes(host.phase)"><strong>{{ T.settings.deviceCode }}</strong> <code>{{ host.deviceCode }}</code></p>
+          <template v-if="host.phase === 'online'">
+            <MButton variant="tonal" :disabled="hostBusy" @click="askHost('rotate-code')">{{ T.settings.rotate }}</MButton>
+            <MFieldItem v-model="addPassword" type="password" autocomplete="new-password" :label="T.settings.addPassword" :disabled="hostBusy" />
+            <MButton variant="tonal" :disabled="hostBusy || !addPassword" @click="askHost('set-add-password')">{{ T.settings.addPassword }}</MButton>
+            <MGroup v-if="host.pending.length">
+              <MItem v-for="item in host.pending" :key="item.id" :title="item.label">
+                <template #trail>
+                  <MButton variant="tonal" :disabled="hostBusy" @click="askHost('approve', item)">{{ T.settings.approve }}</MButton>
+                  <MButton variant="text" :disabled="hostBusy" @click="askHost('deny', item)">{{ T.settings.deny }}</MButton>
+                </template>
+              </MItem>
+            </MGroup>
+          </template>
+        </template>
       </MSection>
       <MSection :title="T.settings.runtimeTitle">
-        <MGroup>
-          <MItem :title="T.settings.connector" :text="T.settings.connectorHint">
-            <template #trail><MChip tone="tertiary">{{ T.settings.connectorUnknown }}</MChip></template>
-          </MItem>
-        </MGroup>
         <KanadeOnlinePanel :state="state" :busy="busy" :locale="String(locale)" @action="onAction" />
       </MSection>
     </MPage>
-    <dialog ref="warning" class="kanade-warning" aria-labelledby="kanade-warning-title" aria-describedby="kanade-warning-description kanade-warning-target" @close="decision = null">
-      <h2 id="kanade-warning-title">{{ T.settings.httpTitle }}</h2>
-      <p id="kanade-warning-description">{{ T.settings.httpRisk }}</p>
+    <dialog ref="warning" class="kanade-warning" aria-labelledby="kanade-warning-title" aria-describedby="kanade-warning-description kanade-warning-target" @cancel.prevent="finishHttp(false)">
+      <h2 id="kanade-warning-title">{{ decision?.title || T.settings.httpTitle }}</h2>
+      <p id="kanade-warning-description">{{ decision?.description || T.settings.httpRisk }}</p>
       <p id="kanade-warning-target"><strong><bdi>{{ decision?.destination }}</bdi></strong></p>
       <div class="kanade-settings__actions">
         <button type="button" autofocus @click="finishHttp(false)">{{ $t('_common.cancel') }}</button>
-        <MButton variant="tonal" @click="finishHttp(true)">{{ decision?.action === 'open' ? T.settings.continueOpen : T.settings.continueSave }}</MButton>
+        <MButton variant="tonal" @click="finishHttp(true)">{{ decision?.title || (decision?.action === 'open' ? T.settings.continueOpen : T.settings.continueSave) }}</MButton>
       </div>
     </dialog>
   </div>
@@ -79,11 +102,12 @@
 <script setup>
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { MBanner, MButton, MChip, MFieldItem, MFooter, MGroup, MIcon, MItem, MPage, MSection, MSwitchItem } from 'foundation-ui/vue'
+import { MBanner, MButton, MFieldItem, MFooter, MGroup, MIcon, MItem, MPage, MSection, MSwitchItem } from 'foundation-ui/vue'
 import KanadeOnlinePanel from '../components/kanade/KanadeOnlinePanel.vue'
 import { KANADE_ONLINE_MAX_AGE_MS, KANADE_ONLINE_REFRESH_MS, expireKanadeOnlineState, kanadeOnlineTexts, readKanadeOnlineState } from '../utils/kanadeOnlineMode.js'
 import { apiJson } from '../utils/apiFetch.js'
-import { consumeHttpDecision, httpDestination, isKanadeServiceOrigin, normalizeKanadeServiceOrigin, kanadeAccountLoginUrl, kanadeSettingsFromConfig, saveKanadeSettings } from '../utils/kanadeConfig.js'
+import { consumeHttpDecision, httpDestination, isKanadeServiceOrigin, normalizeKanadeServiceOrigin, kanadePortalUrl, kanadeSettingsFromConfig, saveKanadeSettings } from '../utils/kanadeConfig.js'
+import { actOnKanadeHost, readKanadeHost } from '../utils/kanadeHost.js'
 
 // The page deliberately keeps local Core configuration, the independently
 // observed host status, and account sign-in as separate concerns. The external
@@ -119,8 +143,8 @@ let expiration = null
 const invalidUrl = computed(() => !isKanadeServiceOrigin(draftServiceUrl.value))
 const normalizedDraftUrl = computed(() => normalizeKanadeServiceOrigin(draftServiceUrl.value))
 const urlError = computed(() => invalidUrl.value ? T.value.settings.invalidUrl : draftEnabled.value && !draftServiceUrl.value ? T.value.settings.urlRequired : '')
-const canSave = computed(() => !loadingSettings.value && !loadError.value && !saving.value && !invalidUrl.value && !(draftEnabled.value && !draftServiceUrl.value))
-const accountLoginUrl = computed(() => kanadeAccountLoginUrl(savedServiceUrl.value))
+const canSave = computed(() => !loadingSettings.value && !loadError.value && !saving.value && !hostBusy.value && !invalidUrl.value && !(draftEnabled.value && !draftServiceUrl.value))
+const accountLoginUrl = computed(() => kanadePortalUrl(savedServiceUrl.value))
 const httpAccount = computed(() => httpDestination('open', null, savedServiceUrl.value))
 const warning = ref(null)
 const decision = ref(null)
@@ -135,11 +159,56 @@ function requestSave() {
   else void saveSettings()
 }
 function finishHttp(proceed) {
+  const hostDecision = decision.value?.hostAction ? decision.value : null
   const result = consumeHttpDecision(decision.value, proceed, draftServiceUrl.value, savedServiceUrl.value)
   decision.value = null
   warning.value.close()
+  if (proceed && hostDecision?.origin === savedServiceUrl.value && hostDecision.phase === host.value.phase && (!hostDecision.id || host.value.pending?.some((item) => item.id === hostDecision.id && item.label === hostDecision.destination))) {
+    const { hostAction, id } = hostDecision
+    const params = hostAction === 'consent-http' ? { origin: hostDecision.origin } : id ? { id } : hostAction === 'set-add-password' ? { password: addPassword.value } : {}
+    void runHost(hostAction, params)
+  }
+  if (hostDecision?.hostAction === 'set-add-password') addPassword.value = ''
   if (result?.action === 'save') void saveSettings(result.origin)
   if (result?.action === 'open') window.open(result.destination, '_blank', 'noopener,noreferrer')
+}
+const host = ref({ phase: 'disabled' })
+const hostBusy = ref(false)
+const hostError = ref(false)
+const bindingCode = ref('')
+const addPassword = ref('')
+const copyNotice = ref('')
+let hostRefresh = 0
+async function refreshHost() {
+  const token = ++hostRefresh
+  const result = await readKanadeHost(savedServiceUrl.value)
+  if (token === hostRefresh) host.value = result
+}
+async function runHost(action, params = {}) {
+  if (hostBusy.value || saving.value || !savedEnabled.value || !savedServiceUrl.value || !host.value.enabled) return
+  hostBusy.value = true
+  hostError.value = false
+  bindingCode.value = ''
+  addPassword.value = ''
+  try {
+    const result = await actOnKanadeHost(action, params)
+    if (result === 'unsupported' && action !== 'set-add-password') host.value = { phase: 'unsupported' }
+    else {
+      hostError.value = result !== 'ok'
+      await refreshHost()
+    }
+  } finally { hostBusy.value = false }
+}
+function bindHost() {
+  if (bindingCode.value.trim() && host.value.phase === 'prepared') void runHost('bind', { code: bindingCode.value.trim() })
+}
+function askHost(hostAction, item) {
+  const titles = { 'consent-http': 'allowHttp', approve: 'approve', deny: 'deny', 'rotate-code': 'rotate', 'set-add-password': 'addPassword' }
+  askHttp({ hostAction, phase: host.value.phase, id: item?.id, origin: savedServiceUrl.value, destination: item?.label || savedServiceUrl.value, title: T.value.settings[titles[hostAction]], description: hostAction === 'consent-http' || (hostAction === 'set-add-password' && httpAccount.value) ? T.value.settings.connectorHttpRisk : T.value.settings.confirmHostAction })
+}
+async function copyKey() {
+  try { await navigator.clipboard.writeText(host.value.publicKey); copyNotice.value = T.value.settings.keyCopied }
+  catch { copyNotice.value = T.value.settings.copyFailed }
 }
 watch([draftServiceUrl, draftEnabled, savedServiceUrl], () => {
   if (warning.value?.open) finishHttp(false)
@@ -169,9 +238,14 @@ async function saveSettings(confirmedHttpOrigin) {
   saveError.value = ''
   try {
     const settings = await saveKanadeSettings({ enabled: draftEnabled.value, serviceUrl: normalizedDraftUrl.value, confirmedHttpOrigin })
+    ++hostRefresh
+    host.value = { phase: 'disabled' }
     savedEnabled.value = settings.enabled
     savedServiceUrl.value = settings.serviceUrl
     saved.value = true
+    bindingCode.value = ''
+    addPassword.value = ''
+    await refreshHost()
   } catch (error) {
     saveError.value = error?.code === 'kanade_config_unsupported'
       ? T.value.settings.unsupported
@@ -225,9 +299,9 @@ function onAction(id) {
 }
 
 onMounted(() => {
-  void loadSettings()
+  void loadSettings().then(refreshHost)
   void refresh()
-  poll = setInterval(() => { expire(); void refresh() }, KANADE_ONLINE_REFRESH_MS)
+  poll = setInterval(() => { expire(); void refresh(); if (!hostBusy.value && !saving.value && !loadingSettings.value) void refreshHost() }, KANADE_ONLINE_REFRESH_MS)
 })
 onBeforeUnmount(() => {
   clearInterval(poll)
@@ -240,7 +314,7 @@ onBeforeUnmount(() => {
 .kanade-warning { max-inline-size: min(28rem, 88vw); box-sizing: border-box; border: 1px solid currentColor; border-radius: 16px; padding: 1.5rem; color: CanvasText; background: Canvas; overflow-wrap: anywhere; }
 .kanade-warning::backdrop { background: rgb(0 0 0 / 55%); }
 .kanade-warning button[autofocus] { padding: .6em 1em; border-radius: 100vw; font: inherit; cursor: pointer; }
-.kanade-setup-command { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px 16px; border-inline-start: 3px solid currentColor; }
+.kanade-key { overflow-wrap: anywhere; user-select: all; }
 .kanade-settings__intro {
   max-width: 68ch;
   margin: 0 0 18px;

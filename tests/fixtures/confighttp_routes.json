@@ -84,6 +84,14 @@
     "method": "POST"
   },
   {
+    "pattern": "^/api/kanade/host/status$",
+    "method": "GET"
+  },
+  {
+    "pattern": "^/api/kanade/host/action$",
+    "method": "POST"
+  },
+  {
     "pattern": "^/api/gamepad/config$",
     "method": "GET"
   },

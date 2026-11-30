@@ -42,6 +42,11 @@ set(INSTALL_GMOCK OFF)
 add_subdirectory("${GTEST_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/googletest")
 include_directories("${GTEST_SOURCE_DIR}/googletest/include" "${GTEST_SOURCE_DIR}")
 
+add_executable(kanade_host_protocol_tests unit/test_kanade_host_protocol.cpp)
+target_link_libraries(kanade_host_protocol_tests PRIVATE gtest_main nlohmann_json::nlohmann_json sunshine_project_options)
+set_target_properties(kanade_host_protocol_tests PROPERTIES CXX_STANDARD 23)
+add_test(NAME kanade_host_protocol_tests COMMAND kanade_host_protocol_tests)
+
 add_executable(endpoint_refresh_unit_tests
         ${CMAKE_SOURCE_DIR}/tests/unit/test_endpoint_refresh.cpp
         ${CMAKE_SOURCE_DIR}/third-party/moonlight-common-c/src/EndpointRefreshProtocol.c)
@@ -1963,3 +1968,17 @@ target_compile_options(crash_unit_tests PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${SUNS
 set_target_properties(crash_unit_tests PROPERTIES CXX_STANDARD 23)
 add_test(NAME crash_unit_tests COMMAND crash_unit_tests)
 set_tests_properties(crash_unit_tests PROPERTIES TIMEOUT 120)
+
+if (WIN32)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(kanade_host_smoke kanade/host_smoke.cpp
+            ${CMAKE_SOURCE_DIR}/src/kanade/host_connector.cpp
+            ${CMAKE_SOURCE_DIR}/src/kanade/host_windows.cpp)
+    target_link_libraries(kanade_host_smoke PRIVATE nlohmann_json::nlohmann_json Boost::boost
+            OpenSSL::Crypto Threads::Threads winhttp crypt32 advapi32 sunshine_project_options)
+    target_compile_definitions(kanade_host_smoke PRIVATE KANADE_HOST_SMOKE_REGISTRY)
+    set_target_properties(kanade_host_smoke PROPERTIES CXX_STANDARD 23 LINK_SEARCH_START_STATIC 1)
+    add_test(NAME kanade_host_smoke COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/kanade/host_smoke_fixture.py" $<TARGET_FILE:kanade_host_smoke>)
+    set_tests_properties(kanade_host_smoke PROPERTIES TIMEOUT 90)
+endif ()

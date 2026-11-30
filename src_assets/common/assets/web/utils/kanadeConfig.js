@@ -60,7 +60,7 @@ export const isKanadeServiceOrigin = (value) => normalizeKanadeServiceOrigin(val
 // A confirmation applies to one operation and destination only. No stored exception or fallback.
 export function httpDestination(action, draft, saved) {
   const origin = normalizeKanadeServiceOrigin(action === 'save' ? draft : action === 'open' ? saved : null)
-  return origin?.startsWith('http://') ? { action, origin, destination: action === 'open' ? `${origin}/account` : origin } : null
+  return origin?.startsWith('http://') ? { action, origin, destination: action === 'open' ? `${origin}/` : origin } : null
 }
 
 export function consumeHttpDecision(decision, proceed, draft, saved) {
@@ -70,9 +70,9 @@ export function consumeHttpDecision(decision, proceed, draft, saved) {
 }
 
 /** Build the account login path from the persisted address only. */
-export function kanadeAccountLoginUrl(savedOrigin) {
+export function kanadePortalUrl(savedOrigin) {
   const normalized = normalizeKanadeServiceOrigin(savedOrigin)
-  return normalized ? `${normalized}/account` : ''
+  return normalized ? `${normalized}/` : ''
 }
 
 /** Read only the supported config values; unknown strings never turn the mode on. */

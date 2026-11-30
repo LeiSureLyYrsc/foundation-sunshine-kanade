@@ -1206,9 +1206,13 @@ load();
     return true;
   }
 
-  bool
-  authenticate(resp_https_t response, req_https_t request) {
+  static bool
+  authenticate_impl(resp_https_t response, req_https_t request, bool configured_admin_only) {
     if (!authorize_browser_request(response, request)) return false;
+    if (configured_admin_only && !credentials_exist()) {
+      send_unauthenticated(std::move(response), std::move(request));
+      return false;
+    }
 
     const auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
     if (!address_allowed(request)) {
@@ -1231,7 +1235,7 @@ load();
     // A valid local panel token remains usable even if unrelated Basic
     // credentials have exhausted the password backoff for this address.
     const auto local_token = get_single_request_header(request, local_auth_token::header_name);
-    if (is_local(request) && local_token.valid && local_token.value &&
+    if (!configured_admin_only && is_local(request) && local_token.valid && local_token.value &&
         local_auth_token::matches(*local_token.value)) {
       return true;
     }
@@ -1278,6 +1282,16 @@ load();
 
     send_unauthenticated(std::move(response), std::move(request));
     return false;
+  }
+
+  bool
+  authenticate(resp_https_t response, req_https_t request) {
+    return authenticate_impl(std::move(response), std::move(request), false);
+  }
+
+  bool
+  authenticate_configured_admin(resp_https_t response, req_https_t request) {
+    return authenticate_impl(std::move(response), std::move(request), true);
   }
 
   bool

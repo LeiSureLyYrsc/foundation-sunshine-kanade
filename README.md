@@ -42,11 +42,11 @@
 
 ## 在线模式
 
-**Kanade 服务端和 Sunshine 主机是两个角色。** Kanade 是独立部署的 HTTPS 服务，负责账号和连接授权；主机不需要再装一份服务端。主机上运行的是**主机连接程序**，它负责注册这台电脑、接收连接申请并让你决定是否批准。
+**Kanade 服务端和 Sunshine 主机是两个角色。** Kanade 独立部署，负责账号和设备授权。新版 Windows Core 内置主机连接器，登记与审批可从 WebUI 完成，不必在游戏电脑上安装 Kanade 服务端、安装 Python 或保持命令行窗口打开。
 
 1. 在 Core 网页侧栏打开「在线模式」，填入你自己的 Kanade 服务地址，例如 `https://kanade.example:8443`（替换成真实地址，不加 `/account` 或末尾斜杠）。启用并保存。
-2. 要管理账号，点页面上的 **Kanade 账号**入口。它会在已保存的服务地址打开 `/account`。这是服务端的账号，不是本机 Core 管理账号；**网页登录不会启动连接程序，也不会自动注册主机**。
-3. 在 Sunshine 主机上，按 [Kanade 主机连接程序说明](https://github.com/LeiSureLyYrsc/Kanade/blob/feat/kanade-account-roles/docs/companion.md) 准备 Python 环境，再运行 `python -m kanade.companion --foundation-config "D:\实际路径\sunshine.conf"`。把路径换成这台 Core 正在使用的配置文件，按提示完成注册，并保持程序运行以处理申请。
+2. 在该页面准备本机身份、复制**公钥**。打开 Kanade 门户（已保存地址的 `/`），用打算拥有这台主机的账号登录。在「绑定主机」中确认公钥和显示名称，取得**一次性绑定码**。Kanade 密码只在 Kanade 自己的网页输入。使用 HTTP 的内网测试服务时，要核对提示里的地址，再允许连接器发送数据。
+3. 回到 Sunshine WebUI，粘贴绑定码并绑定。等连接器登记成功，再把显示的**主机设备码**发给 Moonlight 用户；新申请在 Sunshine 的在线模式页面批准或拒绝。绑定码是给自己的 Core 用的，不是给客户端的设备码。关闭网页不等于关闭 Core。若旧版本只显示手工说明或提示不支持，请先升级 Core 和 Kanade。
 4. **批准连接不等于完成配对。** 首次连接仍要走 Sunshine 原生 PIN。服务在线、主机已注册、申请已批准，也都不等于已经有画面：用另一台设备实际打开桌面，检查声音、输入和断线重连才算跑通。Core 显示「未报告」时，不要把它当成已连接。
 
 在线连接目前按[隔离测试步骤](docs/windows/foundation-online-validation.md)和[双机验收清单](docs/windows/kanade-acceptance.zh-CN.md)验证。构建成功只说明该版本通过了相应自动检查，不代表不同网络、不同显卡上的公网串流都已验证。遇到在线问题，先重新测试原生局域网连接，可以把主机编码、PIN 配对问题与在线服务问题分开。

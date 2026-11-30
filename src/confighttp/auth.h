@@ -13,6 +13,8 @@ namespace confighttp {
   bool
   authenticate(resp_https_t response, req_https_t request);
   bool
+  authenticate_configured_admin(resp_https_t response, req_https_t request);
+  bool
   require_localhost(resp_https_t response, req_https_t request, const std::string &action);
   void
   send_redirect(resp_https_t response, req_https_t request, const char *path);

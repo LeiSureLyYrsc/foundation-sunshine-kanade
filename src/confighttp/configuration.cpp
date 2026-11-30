@@ -16,6 +16,7 @@
 #include "src/display_device/vdd_settings.h"
 #include "src/doctor/doctor_os.h"
 #include "src/file_handler.h"
+#include "src/kanade/host_connector.h"
 #include "src/logging.h"
 #include "src/nvenc/frame_budget.h"
 #include "src/nvhttp.h"
@@ -29,6 +30,7 @@
 #include "src/video.h"
 #include <boost/property_tree/json_parser.hpp>
 #include <chrono>
+#include <set>
 #include <sstream>
 
 using namespace std::literals;
@@ -281,6 +283,60 @@ namespace confighttp::configuration {
     }
 
     void
+    kanadeHostStatus(resp_https_t response, req_https_t request) {
+      if (!authenticate_configured_admin(response, request)) return;
+      try {
+        write_json(response, web::StatusCode::ok, kanade::host_connector::status());
+      }
+      catch (const std::exception &) {
+        write_json(response, web::StatusCode::internal_server_error, { { "ok", false }, { "error", "connector_unavailable" } });
+      }
+    }
+
+    void
+    kanadeHostAction(resp_https_t response, req_https_t request) {
+      if (!authenticate_configured_admin(response, request)) return;
+      if (!check_content_type(response, request, "application/json")) return;
+      if (request->content.size() > 4096) {
+        write_json(response, web::StatusCode::payload_too_large, { { "ok", false }, { "error", "body_too_large" } });
+        return;
+      }
+      // Reject duplicate keys and nested parameter containers before dispatch.
+      bool invalid = false;
+      std::set<std::string> envelope_keys, param_keys;
+      const auto callback = [&](int depth, json::parse_event_t event, json &value) {
+        if ((event == json::parse_event_t::object_start && depth > 1) || event == json::parse_event_t::array_start) invalid = true;
+        if (event == json::parse_event_t::key) {
+          auto &keys = depth == 1 ? envelope_keys : param_keys;
+          if (!keys.insert(value.get<std::string>()).second) invalid = true;
+        }
+        return !invalid;
+      };
+      const auto body = json::parse(request->content.string(), callback, false);
+      if (!invalid && body.is_object() && body.size() == 2 && body.contains("action") && body.at("action").is_string() &&
+          body.contains("params") && body.at("params").is_object()) {
+        const auto &name = body.at("action").get_ref<const std::string &>();
+        const auto &params = body.at("params");
+        const char *field = nullptr;
+        if (name == "consent-http") field = "origin";
+        else if (name == "bind") field = "code";
+        else if (name == "approve" || name == "deny") field = "id";
+        else if (name == "set-add-password") field = "password";
+        if ((field && params.size() == 1 && params.contains(field) && params.at(field).is_string()) ||
+            (!field && (name == "prepare" || name == "rotate-code") && params.empty())) {
+          try {
+            write_json(response, web::StatusCode::ok, kanade::host_connector::action(name, params));
+          }
+          catch (const std::exception &) {
+            write_json(response, web::StatusCode::internal_server_error, { { "ok", false }, { "error", "connector_unavailable" } });
+          }
+          return;
+        }
+      }
+      write_json(response, web::StatusCode::bad_request, { { "ok", false }, { "error", "invalid_action" } });
+    }
+
+    void
     saveKanadeConfig(resp_https_t response, req_https_t request) {
       if (!check_content_type(response, request, "application/json")) return;
       if (!authenticate(response, request)) return;
@@ -313,6 +369,7 @@ namespace confighttp::configuration {
         });
         return;
       }
+      kanade::host_connector::settings_changed();
       write_json(std::move(response), web::StatusCode::ok, { { "status", true } });
     }
 
@@ -551,6 +608,8 @@ namespace confighttp::configuration {
     server.resource["^/api/config$"]["GET"] = getConfig;
     server.resource["^/api/config$"]["POST"] = saveConfig;
     server.resource["^/api/config/kanade$"]["POST"] = saveKanadeConfig;
+    server.resource["^/api/kanade/host/status$"]["GET"] = kanadeHostStatus;
+    server.resource["^/api/kanade/host/action$"]["POST"] = kanadeHostAction;
     server.resource["^/api/config/reset$"]["GET"] = getConfigReset;
     server.resource["^/api/config/reset$"]["POST"] = resetConfig;
     server.resource["^/api/config/reset/restore$"]["POST"] = restoreConfigReset;

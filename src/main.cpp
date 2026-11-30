@@ -33,6 +33,7 @@
 #include "gpu_driver_text.h"
 #include "httpcommon.h"
 #include "image_enhancement/config.h"
+#include "kanade/host_connector.h"
 #include "logging.h"
 #include "main.h"
 #include "nvhttp.h"
@@ -843,6 +844,7 @@ main(int argc, char *argv[]) {
   telemetry::host_ready();
   // An exit that was already asked for (a required listener failed during the probe sets the event directly) must not look ready.
   if (!shutdown_event->peek()) {
+    kanade::host_connector::start();
     lifetime::core_state_ready();
   }
   crash_startup_busy.reset();
@@ -861,6 +863,7 @@ main(int argc, char *argv[]) {
 
   // Cover tray/HTTP requests and signals before any cleanup can block.
   lifetime::start_shutdown_watchdog();
+  kanade::host_connector::stop();
   BOOST_LOG(info) << "Shutdown requested; allowing up to 10 seconds for cleanup"sv;
 
 #if defined(_WIN32) && defined(SUNSHINE_GUI_TRAY) && SUNSHINE_GUI_TRAY >= 1

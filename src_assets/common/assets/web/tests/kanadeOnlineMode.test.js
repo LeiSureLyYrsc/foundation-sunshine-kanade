@@ -13,10 +13,33 @@ import {
   isKanadeServiceOrigin,
   httpDestination, consumeHttpDecision,
   normalizeKanadeServiceOrigin,
-  kanadeAccountLoginUrl,
+  kanadePortalUrl,
   kanadeSettingsFromConfig,
   saveKanadeSettings,
 } from '../utils/kanadeConfig.js'
+import { readKanadeHost, actOnKanadeHost } from '../utils/kanadeHost.js'
+
+test('host actions use the native same-origin contract and status is verified against the saved origin', async () => {
+  const origin = 'http://100.91.3.95:51020'
+  const actions = [['prepare', {}], ['consent-http', { origin }], ['bind', { code: 'one-time' }], ['approve', { id: 'one' }], ['deny', { id: 'two' }], ['rotate-code', {}], ['set-add-password', { password: 'private' }]]
+  for (const [action, params] of actions) {
+    assert.equal(await actOnKanadeHost(action, params, async (url, options) => {
+      assert.equal(url, '/api/kanade/host/action')
+      assert.deepEqual(options, { method: 'POST', body: { action, params } })
+      return { ok: true }
+    }), 'ok')
+  }
+  const snapshot = { ok: true, enabled: true, supported: true, phase: 'prepared', origin, public_key: 'public-only', pending: [{ id: 'one', label: 'Laptop', secret: 'omit' }] }
+  const get = async (url, init) => {
+    assert.equal(url, '/api/kanade/host/status')
+    assert.equal(init.cache, 'no-store')
+    return snapshot
+  }
+  assert.deepEqual(await readKanadeHost(origin, get), { phase: 'prepared', enabled: true, publicKey: 'public-only', deviceCode: '', pending: [{ id: 'one', label: 'Laptop' }] })
+  assert.deepEqual(await readKanadeHost('https://another.test', get), { phase: 'error' })
+  assert.deepEqual(await readKanadeHost(origin, async () => { throw { status: 404 } }), { phase: 'unsupported' })
+  assert.equal(await actOnKanadeHost('bind', {}, async () => ({ ok: false, error: 'secret-bearing message' })), 'error')
+})
 
 const now = 1_764_153_600_123
 const tray = (patch = {}) => ({ capabilities: ['state-v1', 'kanade-v1'], kanade: { version: 1, updated_at_ms: now, ...patch } })
@@ -25,13 +48,12 @@ const levels = (state) => Object.fromEntries(kanadeOnlineRows(state).map(({ id, 
 
 test('host setup and server login are distinct instructions, not observed status', () => {
   const view = readFileSync(new URL('../views/OnlineMode.vue', import.meta.url), 'utf8')
-  assert.match(view, /<code>python -m kanade\.companion --foundation-config "sunshine\.conf"<\/code>/)
+  assert.match(view, /kanadePortalUrl\(savedServiceUrl\.value\)/)
+  assert.match(view, /runHost\('bind', \{ code:/)
   for (const locale of ['en', 'zh']) {
     const { settings, field } = kanadeOnlineTexts(locale)
     assert.match(settings.description, /Local network streaming works without Kanade|仅在局域网串流时，无需启用/)
-    assert.match(settings.accountHint, /\/account/)
-    assert.match(settings.setupEnroll, /approve connection requests|批准连接请求/)
-    assert.match(settings.connectorUnknown, /Not reported|未报告/)
+    assert.notEqual(settings.bindingCode, settings.deviceCode)
     assert.notEqual(field.registration, settings.connector)
   }
 })
@@ -113,7 +135,7 @@ test('the authenticated Web shell embeds the view and uses the existing PIN flow
   assert.match(view, /apiJson\('\/api\/tray\/state'/)
   assert.match(view, /apiJson\('\/api\/config'/)
   assert.match(view, /target="_blank"[\s\S]*rel="noopener noreferrer"/)
-  assert.match(view, /kanadeAccountLoginUrl\(savedServiceUrl\.value\)/)
+  assert.match(view, /kanadePortalUrl\(savedServiceUrl\.value\)/)
   assert.match(view, /shell\.nav\.go\('pin'\)/)
   assert.doesNotMatch(view, /local-auth\.token|X-Sunshine-Local-Token|http:\/\/|shell\.open|href="[^"]*draftServiceUrl/)
 })
@@ -143,12 +165,12 @@ test('service address accepts only a canonical HTTPS origin and account link com
     'https://kanade.example:443/',
   ]) assert.equal(isKanadeServiceOrigin(invalid), false, invalid)
 
-  assert.equal(kanadeAccountLoginUrl(''), '')
-  assert.equal(kanadeAccountLoginUrl('https://kanade.example:8443'), 'https://kanade.example:8443/account')
-  assert.equal(kanadeAccountLoginUrl('https://KANade.example'), 'https://kanade.example/account')
+  assert.equal(kanadePortalUrl(''), '')
+  assert.equal(kanadePortalUrl('https://kanade.example:8443'), 'https://kanade.example:8443/')
+  assert.equal(kanadePortalUrl('https://KANade.example'), 'https://kanade.example/')
   assert.equal(normalizeKanadeServiceOrigin('https://KANade.example:443'), 'https://kanade.example:443')
-  assert.equal(kanadeAccountLoginUrl('https://kanade.example/'), '')
-  assert.equal(kanadeAccountLoginUrl('https://KANade.example:443'), 'https://kanade.example:443/account')
+  assert.equal(kanadePortalUrl('https://kanade.example/'), '')
+  assert.equal(kanadePortalUrl('https://KANade.example:443'), 'https://kanade.example:443/')
   // GET /api/config returns configuration fields as textual values, even
   // though POST /api/config/kanade accepts a JSON boolean and writes `true`.
   for (const stored of ['true', 'yes', 'enable', 'enabled', 'on', '1', true]) {
@@ -212,7 +234,7 @@ test('HTTP decisions bind one operation to the exact draft or saved destination'
   const draft = 'http://100.91.3.95:51020', saved = 'http://other.test:80'
   const save = httpDestination('save', draft, saved), open = httpDestination('open', draft, saved)
   assert.equal(save.destination, draft)
-  assert.equal(open.destination, `${saved}/account`)
+  assert.equal(open.destination, `${saved}/`)
   assert.equal(consumeHttpDecision(save, false, draft, saved), null)
   assert.equal(consumeHttpDecision(open, false, draft, saved), null)
   assert.equal(consumeHttpDecision(save, true, `${draft}1`, saved), null)

@@ -223,6 +223,49 @@ TEST_F(ConfigHttpRoutes, RequiresJsonBeforeCallingMutationHandlers) {
   EXPECT_EQ(nlohmann::json::parse(wrong_type->content.string())["error"], "Content type mismatch");
 }
 
+TEST_F(ConfigHttpRoutes, KanadeHostRoutesRequireConfiguredAdminAndSameOrigin) {
+  config::sunshine.username.clear();
+  auto client = connect();
+  const auto json_headers = web::CaseInsensitiveMultimap {
+    { "Content-Type", "application/json" }, { "Authorization", authorization() }
+  };
+  const auto body = R"({"action":"prepare","params":{}})";
+  EXPECT_EQ(client->request("GET", "/api/kanade/host/status")->status_code, "401 Unauthorized");
+  EXPECT_EQ(client->request("POST", "/api/kanade/host/action", body, json_headers)->status_code, "401 Unauthorized");
+  auto cross_site = json_headers;
+  cross_site.emplace("Origin", "https://evil.example");
+  EXPECT_EQ(client->request("GET", "/api/kanade/host/status", "", cross_site)->status_code, "403 Forbidden");
+  EXPECT_EQ(client->request("POST", "/api/kanade/host/action", body, cross_site)->status_code, "403 Forbidden");
+}
+
+TEST_F(ConfigHttpRoutes, KanadeHostRoutesValidateAndReturnFlatNonCachedResponses) {
+  auto client = connect();
+  const auto headers = web::CaseInsensitiveMultimap {
+    { "Content-Type", "application/json" }, { "Authorization", authorization() }
+  };
+  EXPECT_EQ(client->request("GET", "/api/kanade/host/status")->status_code, "401 Unauthorized");
+  EXPECT_EQ(client->request("POST", "/api/kanade/host/action", "{}", { { "Content-Type", "application/json" } })->status_code, "401 Unauthorized");
+  EXPECT_EQ(client->request("POST", "/api/kanade/host/action", "{}", { { "Authorization", authorization() } })->status_code, "400 Bad Request");
+  for (const auto *body : {
+         "{", "[]", R"({"action":"execute","params":{}})", R"({"action":"prepare","params":{"target":"remote"}})",
+         R"({"action":"bind","params":{"code":{"script":"bad"}}})", R"({"action":"bind","params":{"code":"first","code":"second"}})",
+         R"({"action":"deny","params":{"id":1}})", R"({"action":"consent-http","params":{},"target":"remote"})",
+       }) {
+    EXPECT_EQ(client->request("POST", "/api/kanade/host/action", body, headers)->status_code, "400 Bad Request");
+  }
+  EXPECT_TRUE(client->request("POST", "/api/kanade/host/action", std::string(4097, ' '), headers)->status_code.starts_with("413 "));
+  const auto status = client->request("GET", "/api/kanade/host/status", "", headers);
+  ASSERT_EQ(status->status_code, "200 OK");
+  const auto cache_control = status->header.find("Cache-Control");
+  ASSERT_NE(cache_control, status->header.end());
+  EXPECT_EQ(cache_control->second, "no-store");
+  EXPECT_TRUE(nlohmann::json::parse(status->content.string()).contains("phase"));
+  const auto action = client->request("POST", "/api/kanade/host/action", R"({"action":"prepare","params":{}})", headers);
+  ASSERT_EQ(action->status_code, "200 OK");
+  // The fixture has not started the connector, so this cannot make a remote call.
+  EXPECT_EQ(nlohmann::json::parse(action->content.string()).at("ok"), false);
+}
+
 TEST_F(ConfigHttpRoutes, KanadeConfigRouteRequiresAuthValidPairAndPreservesSentinels) {
   const auto original_config_path = config::sunshine.config_file;
   const auto original_enabled = config::nvhttp.kanade_enabled;
