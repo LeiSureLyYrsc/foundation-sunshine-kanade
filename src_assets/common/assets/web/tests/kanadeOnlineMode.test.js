@@ -17,11 +17,11 @@ import {
   kanadeSettingsFromConfig,
   saveKanadeSettings,
 } from '../utils/kanadeConfig.js'
-import { readKanadeHost, actOnKanadeHost } from '../utils/kanadeHost.js'
+import { readKanadeHost, actOnKanadeHost, kanadeAuthorizationUrl } from '../utils/kanadeHost.js'
 
 test('host actions use the native same-origin contract and status is verified against the saved origin', async () => {
   const origin = 'http://100.91.3.95:51020'
-  const actions = [['prepare', {}], ['consent-http', { origin }], ['bind', { code: 'one-time' }], ['approve', { id: 'one' }], ['deny', { id: 'two' }], ['rotate-code', {}], ['set-add-password', { password: 'private' }]]
+  const actions = [['authorize', {}], ['consent-http', { origin }], ['logout', {}], ['approve', { id: 'one' }], ['deny', { id: 'two' }], ['rotate-code', {}], ['set-add-password', { password: 'private' }]]
   for (const [action, params] of actions) {
     assert.equal(await actOnKanadeHost(action, params, async (url, options) => {
       assert.equal(url, '/api/kanade/host/action')
@@ -29,16 +29,21 @@ test('host actions use the native same-origin contract and status is verified ag
       return { ok: true }
     }), 'ok')
   }
-  const snapshot = { ok: true, enabled: true, supported: true, phase: 'prepared', origin, public_key: 'public-only', pending: [{ id: 'one', label: 'Laptop', secret: 'omit' }] }
+  const snapshot = { ok: true, enabled: true, supported: true, phase: 'authorizing', origin, user_code: 'ABCD-1234', grant_expires_at: 2000000000, device_code: 'omit', authorization_uri: 'https://evil.test', pending: [] }
   const get = async (url, init) => {
     assert.equal(url, '/api/kanade/host/status')
     assert.equal(init.cache, 'no-store')
     return snapshot
   }
-  assert.deepEqual(await readKanadeHost(origin, get), { phase: 'prepared', enabled: true, publicKey: 'public-only', deviceCode: '', pending: [{ id: 'one', label: 'Laptop' }] })
+  const host = await readKanadeHost(origin, get)
+  assert.deepEqual(host, { phase: 'authorizing', enabled: true, signedIn: false, userCode: 'ABCD-1234', grantExpiresAt: 2000000000, deviceCode: '', pending: [] })
+  assert.equal(kanadeAuthorizationUrl(origin, host, 0), `${origin}/authorize?code=ABCD-1234`)
+  assert.equal(kanadeAuthorizationUrl('http://192.168.1.3:51020', host, 0), 'http://192.168.1.3:51020/authorize?code=ABCD-1234')
+  assert.equal(kanadeAuthorizationUrl(origin, host, 2000000000000), '')
+  assert.equal(kanadeAuthorizationUrl(origin, { ...host, userCode: 'x&redirect=evil' }, 0), '')
   assert.deepEqual(await readKanadeHost('https://another.test', get), { phase: 'error' })
   assert.deepEqual(await readKanadeHost(origin, async () => { throw { status: 404 } }), { phase: 'unsupported' })
-  assert.equal(await actOnKanadeHost('bind', {}, async () => ({ ok: false, error: 'secret-bearing message' })), 'error')
+  assert.equal(await actOnKanadeHost('authorize', {}, async () => ({ ok: false, error: 'secret-bearing message' })), 'error')
 })
 
 const now = 1_764_153_600_123
@@ -49,11 +54,12 @@ const levels = (state) => Object.fromEntries(kanadeOnlineRows(state).map(({ id, 
 test('host setup and server login are distinct instructions, not observed status', () => {
   const view = readFileSync(new URL('../views/OnlineMode.vue', import.meta.url), 'utf8')
   assert.match(view, /kanadePortalUrl\(savedServiceUrl\.value\)/)
-  assert.match(view, /runHost\('bind', \{ code:/)
+  assert.match(view, /runHost\('authorize'\)/)
+  assert.match(view, /askHost\('logout'\)/)
   for (const locale of ['en', 'zh']) {
     const { settings, field } = kanadeOnlineTexts(locale)
     assert.match(settings.description, /Local network streaming works without Kanade|仅在局域网串流时，无需启用/)
-    assert.notEqual(settings.bindingCode, settings.deviceCode)
+    assert.notEqual(settings.matchAuthorizationCode, settings.deviceCode)
     assert.notEqual(field.registration, settings.connector)
   }
 })

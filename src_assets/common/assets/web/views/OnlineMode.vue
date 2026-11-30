@@ -56,17 +56,12 @@
         <MBanner v-if="hostError" tone="error">{{ T.settings.hostFailure }}</MBanner>
         <template v-if="savedEnabled && savedServiceUrl && host.enabled">
           <MButton v-if="host.phase === 'consent_required' && httpAccount" :disabled="hostBusy" @click="askHost('consent-http')">{{ T.settings.allowHttp }}</MButton>
-          <MButton v-if="host.phase === 'unbound'" :disabled="hostBusy" @click="runHost('prepare')">{{ T.settings.prepare }}</MButton>
-          <template v-if="host.phase === 'prepared' && host.publicKey">
-            <p>{{ T.settings.submitKey }}</p>
-            <p><strong>{{ T.settings.publicKey }}</strong> <code class="kanade-key">{{ host.publicKey }}</code></p>
-            <MButton variant="tonal" @click="copyKey">{{ T.settings.copyKey }}</MButton>
-            <span role="status">{{ copyNotice }}</span>
-            <form @submit.prevent="bindHost">
-              <MFieldItem v-model="bindingCode" :label="T.settings.bindingCode" autocomplete="off" :disabled="hostBusy" />
-              <MButton type="submit" :disabled="hostBusy || !bindingCode.trim()">{{ T.settings.bind }}</MButton>
-            </form>
+          <MButton v-if="['unbound', 'error'].includes(host.phase)" :disabled="hostBusy" @click="runHost('authorize')">{{ T.settings.startAuthorization }}</MButton>
+          <template v-if="authorizationUrl">
+            <p>{{ T.settings.matchAuthorizationCode }} <code>{{ host.userCode }}</code></p>
+            <MButton variant="tonal" @click="openAuthorization">{{ T.settings.openAuthorization }}</MButton>
           </template>
+          <MButton v-if="host.signedIn" :disabled="hostBusy" @click="askHost('logout')">{{ T.settings.logout }}</MButton>
           <p v-if="host.deviceCode && ['offline', 'online'].includes(host.phase)"><strong>{{ T.settings.deviceCode }}</strong> <code>{{ host.deviceCode }}</code></p>
           <template v-if="host.phase === 'online'">
             <MButton variant="tonal" :disabled="hostBusy" @click="askHost('rotate-code')">{{ T.settings.rotate }}</MButton>
@@ -107,7 +102,7 @@ import KanadeOnlinePanel from '../components/kanade/KanadeOnlinePanel.vue'
 import { KANADE_ONLINE_MAX_AGE_MS, KANADE_ONLINE_REFRESH_MS, expireKanadeOnlineState, kanadeOnlineTexts, readKanadeOnlineState } from '../utils/kanadeOnlineMode.js'
 import { apiJson } from '../utils/apiFetch.js'
 import { consumeHttpDecision, httpDestination, isKanadeServiceOrigin, normalizeKanadeServiceOrigin, kanadePortalUrl, kanadeSettingsFromConfig, saveKanadeSettings } from '../utils/kanadeConfig.js'
-import { actOnKanadeHost, readKanadeHost } from '../utils/kanadeHost.js'
+import { actOnKanadeHost, kanadeAuthorizationUrl, readKanadeHost } from '../utils/kanadeHost.js'
 
 // The page deliberately keeps local Core configuration, the independently
 // observed host status, and account sign-in as separate concerns. The external
@@ -159,6 +154,7 @@ function requestSave() {
   else void saveSettings()
 }
 function finishHttp(proceed) {
+  const authorizationDecision = decision.value?.authorizationUrl
   const hostDecision = decision.value?.hostAction ? decision.value : null
   const result = consumeHttpDecision(decision.value, proceed, draftServiceUrl.value, savedServiceUrl.value)
   decision.value = null
@@ -170,14 +166,16 @@ function finishHttp(proceed) {
   }
   if (hostDecision?.hostAction === 'set-add-password') addPassword.value = ''
   if (result?.action === 'save') void saveSettings(result.origin)
-  if (result?.action === 'open') window.open(result.destination, '_blank', 'noopener,noreferrer')
+  if (result?.action === 'open') {
+    const target = authorizationDecision ? kanadeAuthorizationUrl(savedServiceUrl.value, host.value) : result.destination
+    if (target && (!authorizationDecision || target === authorizationDecision)) window.open(target, '_blank', 'noopener,noreferrer')
+  }
 }
 const host = ref({ phase: 'disabled' })
 const hostBusy = ref(false)
 const hostError = ref(false)
-const bindingCode = ref('')
 const addPassword = ref('')
-const copyNotice = ref('')
+const authorizationUrl = computed(() => kanadeAuthorizationUrl(savedServiceUrl.value, host.value))
 let hostRefresh = 0
 async function refreshHost() {
   const token = ++hostRefresh
@@ -188,7 +186,6 @@ async function runHost(action, params = {}) {
   if (hostBusy.value || saving.value || !savedEnabled.value || !savedServiceUrl.value || !host.value.enabled) return
   hostBusy.value = true
   hostError.value = false
-  bindingCode.value = ''
   addPassword.value = ''
   try {
     const result = await actOnKanadeHost(action, params)
@@ -199,16 +196,15 @@ async function runHost(action, params = {}) {
     }
   } finally { hostBusy.value = false }
 }
-function bindHost() {
-  if (bindingCode.value.trim() && host.value.phase === 'prepared') void runHost('bind', { code: bindingCode.value.trim() })
+function openAuthorization() {
+  const url = kanadeAuthorizationUrl(savedServiceUrl.value, host.value)
+  if (!url) { void refreshHost(); return }
+  if (httpAccount.value) askHttp({ ...httpAccount.value, authorizationUrl: url })
+  else window.open(url, '_blank', 'noopener,noreferrer')
 }
 function askHost(hostAction, item) {
-  const titles = { 'consent-http': 'allowHttp', approve: 'approve', deny: 'deny', 'rotate-code': 'rotate', 'set-add-password': 'addPassword' }
+  const titles = { 'consent-http': 'allowHttp', approve: 'approve', deny: 'deny', logout: 'logout', 'rotate-code': 'rotate', 'set-add-password': 'addPassword' }
   askHttp({ hostAction, phase: host.value.phase, id: item?.id, origin: savedServiceUrl.value, destination: item?.label || savedServiceUrl.value, title: T.value.settings[titles[hostAction]], description: hostAction === 'consent-http' || (hostAction === 'set-add-password' && httpAccount.value) ? T.value.settings.connectorHttpRisk : T.value.settings.confirmHostAction })
-}
-async function copyKey() {
-  try { await navigator.clipboard.writeText(host.value.publicKey); copyNotice.value = T.value.settings.keyCopied }
-  catch { copyNotice.value = T.value.settings.copyFailed }
 }
 watch([draftServiceUrl, draftEnabled, savedServiceUrl], () => {
   if (warning.value?.open) finishHttp(false)
@@ -243,7 +239,6 @@ async function saveSettings(confirmedHttpOrigin) {
     savedEnabled.value = settings.enabled
     savedServiceUrl.value = settings.serviceUrl
     saved.value = true
-    bindingCode.value = ''
     addPassword.value = ''
     await refreshHost()
   } catch (error) {

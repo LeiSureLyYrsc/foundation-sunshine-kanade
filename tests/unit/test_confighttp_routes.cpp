@@ -229,7 +229,7 @@ TEST_F(ConfigHttpRoutes, KanadeHostRoutesRequireConfiguredAdminAndSameOrigin) {
   const auto json_headers = web::CaseInsensitiveMultimap {
     { "Content-Type", "application/json" }, { "Authorization", authorization() }
   };
-  const auto body = R"({"action":"prepare","params":{}})";
+  const auto body = R"({"action":"logout","params":{}})";
   EXPECT_EQ(client->request("GET", "/api/kanade/host/status")->status_code, "401 Unauthorized");
   EXPECT_EQ(client->request("POST", "/api/kanade/host/action", body, json_headers)->status_code, "401 Unauthorized");
   auto cross_site = json_headers;
@@ -247,8 +247,8 @@ TEST_F(ConfigHttpRoutes, KanadeHostRoutesValidateAndReturnFlatNonCachedResponses
   EXPECT_EQ(client->request("POST", "/api/kanade/host/action", "{}", { { "Content-Type", "application/json" } })->status_code, "401 Unauthorized");
   EXPECT_EQ(client->request("POST", "/api/kanade/host/action", "{}", { { "Authorization", authorization() } })->status_code, "400 Bad Request");
   for (const auto *body : {
-         "{", "[]", R"({"action":"execute","params":{}})", R"({"action":"prepare","params":{"target":"remote"}})",
-         R"({"action":"bind","params":{"code":{"script":"bad"}}})", R"({"action":"bind","params":{"code":"first","code":"second"}})",
+         "{", "[]", R"({"action":"execute","params":{}})", R"({"action":"authorize","params":{"target":"remote"}})",
+         R"({"action":"bind","params":{"code":"legacy"}})", R"({"action":"logout","params":{"id":"first","id":"second"}})",
          R"({"action":"deny","params":{"id":1}})", R"({"action":"consent-http","params":{},"target":"remote"})",
        }) {
     EXPECT_EQ(client->request("POST", "/api/kanade/host/action", body, headers)->status_code, "400 Bad Request");
@@ -260,10 +260,12 @@ TEST_F(ConfigHttpRoutes, KanadeHostRoutesValidateAndReturnFlatNonCachedResponses
   ASSERT_NE(cache_control, status->header.end());
   EXPECT_EQ(cache_control->second, "no-store");
   EXPECT_TRUE(nlohmann::json::parse(status->content.string()).contains("phase"));
-  const auto action = client->request("POST", "/api/kanade/host/action", R"({"action":"prepare","params":{}})", headers);
-  ASSERT_EQ(action->status_code, "200 OK");
-  // The fixture has not started the connector, so this cannot make a remote call.
-  EXPECT_EQ(nlohmann::json::parse(action->content.string()).at("ok"), false);
+  for (const auto *body : {R"({"action":"authorize","params":{}})", R"({"action":"logout","params":{}})"}) {
+    const auto action = client->request("POST", "/api/kanade/host/action", body, headers);
+    ASSERT_EQ(action->status_code, "200 OK");
+    // The fixture has not started the connector, so this cannot make a remote call.
+    EXPECT_EQ(nlohmann::json::parse(action->content.string()).at("ok"), false);
+  }
 }
 
 TEST_F(ConfigHttpRoutes, KanadeConfigRouteRequiresAuthValidPairAndPreservesSentinels) {

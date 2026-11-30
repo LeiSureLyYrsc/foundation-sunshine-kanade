@@ -84,6 +84,10 @@ namespace kanade::host_connector {
       bool online = false;
       std::chrono::steady_clock::time_point heartbeat_due {};
       std::string token, device_code;
+      std::string grant_secret, user_code;
+      std::int64_t grant_expiry = 0, poll_interval = 0;
+      std::chrono::steady_clock::time_point poll_due {};
+      bool removing_identity = false;
       std::int64_t token_expiry = 0;
       std::optional<win::Identity> identity;
       std::vector<Candidate> pending;
@@ -102,12 +106,38 @@ namespace kanade::host_connector {
 
       void reset() {
         drop_token();
+        clear_grant();
         device_code.clear();
         pending.clear();
         identity.reset();
         http_consent = online = false;
         heartbeat_due = {};
         last_error = nullptr;
+        removing_identity = false;
+      }
+
+      void clear_grant() {
+        OPENSSL_cleanse(grant_secret.data(), grant_secret.size());
+        grant_secret.clear();
+        user_code.clear();
+        grant_expiry = 0;
+      }
+
+      void forget_identity() {
+        removing_identity = true;
+        drop_token();
+        clear_grant();
+        device_code.clear();
+        pending.clear();
+        online = false;
+        heartbeat_due = {};
+        {
+          std::lock_guard lock(published);
+          displayed_candidates.clear();
+        }
+        if (identity) win::remove(cfg.service_url, *identity);
+        identity.reset();
+        removing_identity = false;
       }
 
       bool cleartext() const { return cfg.service_url.starts_with("http://"); }
@@ -134,12 +164,17 @@ namespace kanade::host_connector {
           else if (cleartext() && !http_consent) phase = "consent_required";
           else if (last_error && !identity) phase = "error";
           else if (!identity) phase = "unbound";
-          else if (identity->installation.empty()) phase = "prepared";
+          else if (removing_identity) phase = "error";
+          else if (identity->installation.empty()) phase = grant_expiry > now() ? "authorizing" : "unbound";
           else phase = online ? "online" : "offline";
         }
         auto out = snapshot(cfg, true, phase);
-        if (identity && cfg.enabled && (!cleartext() || http_consent)) {
-          if (identity->installation.empty()) out["public_key"] = win::public_key(*identity);
+        out["signed_in"] = identity && !identity->installation.empty() && !removing_identity && cfg.enabled && (!cleartext() || http_consent);
+        if (identity && !removing_identity && cfg.enabled && (!cleartext() || http_consent)) {
+          if (grant_expiry > now()) {
+            out["user_code"] = user_code;
+            out["grant_expires_at"] = grant_expiry;
+          }
           if (!device_code.empty()) out["device_code"] = device_code;
           for (const auto &c : pending) if (c.expiry > now()) out["pending"].push_back({{"id", c.id}, {"label", c.label}, {"expires_at", c.expiry}});
         }
@@ -166,12 +201,32 @@ namespace kanade::host_connector {
           if (expires && expires <= now()) throw "request_changed";
         });
         require_current(true);
+        std::string code;
+        const auto detail = reply.body.find("detail");
+        if (detail != reply.body.end() && detail->is_object()) {
+          const auto field = detail->find("code");
+          if (field != detail->end() && field->is_string()) code = field->get<std::string>();
+        }
+        if ((reply.status == 401 && (authenticated || endpoint == Endpoint::token || endpoint == Endpoint::challenge) && code == "installation_revoked") ||
+            (reply.status == 404 && endpoint == Endpoint::challenge && code == "installation_not_found")) {
+          forget_identity();
+          throw "signed_out";
+        }
+        if ((endpoint == Endpoint::grant || endpoint == Endpoint::grant_poll) && reply.status == 409 && code == "installation_key_in_use") {
+          forget_identity();
+          throw "authorization_key_in_use";
+        }
+        if (endpoint == Endpoint::grant_poll && ((reply.status == 401 && code == "proof_invalid") ||
+            (reply.status == 403 && code == "grant_denied") || (reply.status == 404 && code == "grant_not_found") ||
+            (reply.status == 410 && code == "grant_expired"))) {
+          clear_grant();
+          throw "authorization_ended";
+        }
         if (reply.status == 401 && authenticated) {
           drop_token();
           throw "session_expired";
         }
         if (reply.status < 200 || reply.status >= 300) {
-          if (endpoint == Endpoint::bind && reply.status < 500) throw "binding_rejected";
           if (endpoint == Endpoint::decision && (reply.status == 404 || reply.status == 409 || reply.status == 410)) throw "request_changed";
           throw "upstream_rejected";
         }
@@ -179,7 +234,32 @@ namespace kanade::host_connector {
       }
 
       void load_identity() {
+        if (removing_identity) forget_identity();
         if (!identity) identity = win::load(cfg.service_url);
+      }
+
+      void poll_grant() {
+        if (grant_secret.empty()) return;
+        if (grant_expiry <= now()) {
+          clear_grant();
+          throw "authorization_expired";
+        }
+        if (std::chrono::steady_clock::now() < poll_due) return;
+        poll_due = std::chrono::steady_clock::now() + std::chrono::seconds(poll_interval);
+        const auto pub = win::public_key(*identity);
+        const auto reply = call(Endpoint::grant_poll, {{"device_code", grant_secret},
+          {"proof", win::sign(*identity, protocol::grant_message(grant_secret, pub))}}, {}, false, grant_expiry);
+        const auto state = text(reply, "status", 16);
+        if (state == "pending") return;
+        if (state != "approved") throw "invalid_response";
+        auto approved = *identity;
+        approved.installation = id(reply, "installation_id");
+        approved.user = id(reply, "user_id");
+        require_current();
+        win::save(cfg.service_url, approved);
+        identity = approved;
+        clear_grant();
+        publish();
       }
 
       void authenticate() {
@@ -276,7 +356,7 @@ namespace kanade::host_connector {
           displayed_candidates.clear();
         }
         online = false;
-        last_error = reason;
+        last_error = std::string_view(reason) == "signed_out" ? nullptr : reason;
         if (std::string_view(reason) == "wrong_host") device_code.clear();
       }
 
@@ -288,6 +368,7 @@ namespace kanade::host_connector {
           if (cfg.enabled && (!cleartext() || http_consent)) {
             if (!config::is_valid_kanade_service_url(cfg.service_url)) throw "invalid_origin";
             load_identity();
+            poll_grant();
             if (identity && !identity->installation.empty()) {
               authenticate();
               if (!online || std::chrono::steady_clock::now() >= heartbeat_due) heartbeat();
@@ -312,12 +393,14 @@ namespace kanade::host_connector {
           load_identity();
           return publish();
         }
-        if (name != "prepare" && name != "bind" && name != "approve" && name != "deny" &&
+        if (name != "authorize" && name != "logout" && name != "approve" && name != "deny" &&
             name != "rotate-code" && name != "set-add-password") throw "unknown_action";
         require_current(true);
         load_identity();
-        if (name == "prepare") {
+        if (name == "authorize") {
           if (identity && !identity->installation.empty()) throw "already_bound";
+          if (grant_expiry > now()) return publish();
+          clear_grant();
           if (!identity) {
             win::Identity prepared;
             win::generate(prepared);
@@ -325,22 +408,32 @@ namespace kanade::host_connector {
             win::save(cfg.service_url, prepared);
             identity = prepared;
           }
+          const auto reply = call(Endpoint::grant, {{"role", "host"}, {"public_key", win::public_key(*identity)},
+            {"label", "Foundation Sunshine"}}, {}, false);
+          const auto expiry = unix_time(reply, "expires_at");
+          const auto interval = unix_time(reply, "interval");
+          if (expiry <= now() || expiry > now() + 3600 || interval < 1 || interval > 300) throw "invalid_response";
+          auto code = id(reply, "user_code", 32);
+          grant_secret = id(reply, "device_code", 256);
+          user_code = std::move(code);
+          grant_expiry = expiry;
+          poll_interval = interval;
+          poll_due = std::chrono::steady_clock::now() + std::chrono::seconds(interval);
           return publish();
         }
-        if (name == "bind") {
-          if (!identity || !identity->installation.empty()) throw "not_prepared";
-          const auto code = input(body, "code", 256);
-          if (!protocol::segment(code, 256)) throw "invalid_input";
-          publish("binding");
-          const auto pub = win::public_key(*identity);
-          auto reply = call(Endpoint::bind, {{"code", code}, {"public_key", pub},
-                            {"proof", win::sign(*identity, protocol::bind_message(code, pub))}}, {}, false);
-          auto bound = *identity;
-          bound.installation = id(reply, "installation_id");
-          bound.user = id(reply, "user_id");
-          require_current();
-          win::save(cfg.service_url, bound);
-          identity = bound;
+        if (name == "logout") {
+          if (!identity || identity->installation.empty()) return publish();
+          try {
+            // Do not retain a stale bearer across an explicit logout retry.
+            drop_token();
+            authenticate();
+            call(Endpoint::logout, json::object());
+          }
+          catch (const char *reason) {
+            if (std::string_view(reason) == "signed_out") return publish();
+            throw;
+          }
+          forget_identity();
           return publish();
         }
         if (!identity || identity->installation.empty() || identity->host.empty() || !online) throw "offline";
@@ -435,6 +528,11 @@ namespace kanade::host_connector {
         std::lock_guard lock(published);
         if (running && latest.is_object() && latest_revision == revision.load() && latest["enabled"] == current.enabled && latest["origin"] == current.service_url) {
           auto out = latest;
+          if (out.contains("grant_expires_at") && out["grant_expires_at"].get<std::int64_t>() <= now()) {
+            out.erase("user_code");
+            out.erase("grant_expires_at");
+            out["phase"] = "unbound";
+          }
           if (showing) displayed_candidates = latest_candidates;
           auto &rows = out["pending"];
           for (auto it = rows.begin(); it != rows.end();) {

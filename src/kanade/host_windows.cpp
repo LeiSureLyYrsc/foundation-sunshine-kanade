@@ -164,19 +164,29 @@ namespace kanade::host_connector::win {
     return identity;
   }
 
-  void save(const std::string &origin, const Identity &identity) {
-    // Registry writes replace a single value atomically. Serialize read/check/write
-    // even between Core instances using different executable paths.
-    const auto name = value_name(origin);
-    struct Lock {
-      HANDLE value;
+  namespace {
+    struct IdentityLock {
+      HANDLE value = nullptr;
       bool held = false;
-      ~Lock() { if (held) ReleaseMutex(value); if (value) CloseHandle(value); }
-    } lock {CreateMutexW(nullptr, FALSE, (L"Global\\FoundationSunshine.KanadeHost." + name).c_str())};
-    auto waited = lock.value ? WaitForSingleObject(lock.value, 1000) : WAIT_FAILED;
-    if (waited != WAIT_OBJECT_0 && waited != WAIT_ABANDONED) throw "identity_unavailable";
-    lock.held = true;
+      explicit IdentityLock(const std::wstring &name) {
+        value = CreateMutexW(nullptr, FALSE, (L"Global\\FoundationSunshine.KanadeHost." + name).c_str());
+        const auto waited = value ? WaitForSingleObject(value, 1000) : WAIT_FAILED;
+        held = waited == WAIT_OBJECT_0 || waited == WAIT_ABANDONED;
+        if (!held) {
+          if (value) CloseHandle(value);
+          throw "identity_unavailable";
+        }
+      }
+      ~IdentityLock() { if (held) ReleaseMutex(value); if (value) CloseHandle(value); }
+    };
+  }
+
+  void save(const std::string &origin, const Identity &identity) {
+    // Serialize the read/check/write across Core instances.
+    const auto name = value_name(origin);
+    IdentityLock lock(name);
     const auto current = load(origin);
+    if (!current && !identity.installation.empty()) throw "identity_conflict";
     if (current && (current->seed != identity.seed ||
         (!current->installation.empty() && (current->installation != identity.installation || current->user != identity.user)) ||
         (!current->host.empty() && current->host != identity.host))) throw "identity_conflict";
@@ -200,6 +210,20 @@ namespace kanade::host_connector::win {
         RegSetValueExW(app.value, name.c_str(), 0, REG_BINARY, sealed.value.pbData, sealed.value.cbData) != ERROR_SUCCESS) throw "identity_unavailable";
   }
 
+  void remove(const std::string &origin, const Identity &identity) {
+    const auto name = value_name(origin);
+    IdentityLock lock(name);
+    const auto current = load(origin);
+    if (!current || current->seed != identity.seed || current->installation != identity.installation) return;
+    Key principal, app;
+    open_principal(principal, KEY_READ);
+    const auto opened = RegOpenKeyExW(principal.value, registry_path, 0, KEY_SET_VALUE, &app.value);
+    if (opened == ERROR_FILE_NOT_FOUND || opened == ERROR_PATH_NOT_FOUND) return;
+    if (opened != ERROR_SUCCESS) throw "identity_unavailable";
+    const auto removed = RegDeleteValueW(app.value, name.c_str());
+    if (removed != ERROR_SUCCESS && removed != ERROR_FILE_NOT_FOUND) throw "identity_unavailable";
+  }
+
   Reply request(const std::string &origin, Endpoint endpoint, const std::string &id, const json &body,
                 const std::string &token, const std::function<void()> &before_send) {
     std::wstring path;
@@ -207,7 +231,9 @@ namespace kanade::host_connector::win {
     if (!id.empty() && !protocol::segment(id)) throw "invalid_id";
     const std::wstring wide_id(id.begin(), id.end());
     switch (endpoint) {
-      case Endpoint::bind: path = L"/v1/host-bindings/redeem"; break;
+      case Endpoint::grant: path = L"/v1/device-grants"; break;
+      case Endpoint::grant_poll: path = L"/v1/device-grants/poll"; break;
+      case Endpoint::logout: verb = L"DELETE"; path = L"/v1/installations/self"; break;
       case Endpoint::challenge: path = L"/v1/auth/device-challenge"; break;
       case Endpoint::token: path = L"/v1/auth/device-token"; break;
       case Endpoint::register_host: path = L"/v1/hosts"; break;
@@ -234,7 +260,7 @@ namespace kanade::host_connector::win {
     if (!req.value) throw "network_unavailable";
     DWORD flags = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
     if (!WinHttpSetOption(req.value, WINHTTP_OPTION_DISABLE_FEATURE, &flags, sizeof(flags))) throw "network_unavailable";
-    std::string payload = endpoint == Endpoint::requests ? std::string {} : body.dump();
+    std::string payload = endpoint == Endpoint::requests || endpoint == Endpoint::logout ? std::string {} : body.dump();
     ScrubString<char> scrub_payload {payload};
     if (payload.size() > 4096 || (!token.empty() && !protocol::segment(token, 1024))) throw "invalid_input";
     std::wstring headers = L"Accept: application/json\r\nContent-Type: application/json\r\n";
@@ -253,7 +279,9 @@ namespace kanade::host_connector::win {
     DWORD status = 0, size = sizeof(status);
     if (!WinHttpQueryHeaders(req.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                              WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX)) throw "invalid_response";
-    if (status < 200 || status >= 300 || status == 204) return {status, json::object()};
+    const bool api_error = status == 401 || status == 404 || (endpoint == Endpoint::grant && status == 409) ||
+      (endpoint == Endpoint::grant_poll && (status == 403 || status == 409 || status == 410));
+    if (status == 204 || ((status < 200 || status >= 300) && !api_error)) return {status, json::object()};
     std::string response;
     ScrubString<char> scrub_response {response};
     char chunk[4096];
@@ -264,6 +292,11 @@ namespace kanade::host_connector::win {
       if (!read) break;
       if (response.size() + read > max_payload) throw "invalid_response";
       response.append(chunk, read);
+    }
+    if (api_error) {
+      // Only structured API errors are allowed to discard a stored identity.
+      try { return {status, parse(response)}; }
+      catch (...) { return {status, json::object()}; }
     }
     auto document = response.empty() ? json::object() : parse(response);
     if (!document.is_object()) throw "invalid_response";

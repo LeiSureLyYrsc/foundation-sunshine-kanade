@@ -15,8 +15,8 @@ namespace kanade::host_connector::protocol {
     });
   }
 
-  inline std::string bind_message(std::string_view code, std::string_view key) {
-    return "kanade.host.bind.v1\n" + std::string(code) + '\n' + std::string(key);
+  inline std::string grant_message(std::string_view code, std::string_view key) {
+    return "kanade.device.grant.v1\n" + std::string(code) + '\n' + std::string(key);
   }
 
   inline std::string login_message(const std::string &challenge, const std::string &nonce, std::int64_t expires,

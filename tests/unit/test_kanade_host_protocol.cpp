@@ -4,8 +4,8 @@
 
 namespace protocol = kanade::host_connector::protocol;
 
-TEST(KanadeHostProtocol, BindSignsExactBytesWithoutTrailingNewline) {
-  EXPECT_EQ(protocol::bind_message("Some-code_9", "KEY="), "kanade.host.bind.v1\nSome-code_9\nKEY=");
+TEST(KanadeHostProtocol, GrantSignsExactBytesWithoutTrailingNewline) {
+  EXPECT_EQ(protocol::grant_message("Some-code_9", "KEY="), "kanade.device.grant.v1\nSome-code_9\nKEY=");
 }
 
 TEST(KanadeHostProtocol, DeviceLoginIsCanonicalAndHostScoped) {

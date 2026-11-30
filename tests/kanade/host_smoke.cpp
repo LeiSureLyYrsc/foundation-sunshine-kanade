@@ -61,21 +61,19 @@ int main(int argc, char **argv) {
     settings = {true, origin};
     connector::start();
     check(connector::status().at("phase") == "consent_required", "fresh HTTP consent");
-    check(!run("prepare").at("ok").get<bool>(), "prepare before consent");
+    check(!run("authorize").at("ok").get<bool>(), "authorize before consent");
     check(!run("consent-http", {{"origin", origin + "1"}}).at("ok").get<bool>(), "wrong origin consent");
     check(run("consent-http", {{"origin", origin}}).at("phase") == "unbound", "consent");
-    check(!run("bind", {{"code", "fixture-bind-code"}}).at("ok").get<bool>(), "bind before prepare");
-    const auto prepared = run("prepare");
-    check(prepared.at("phase") == "prepared" && prepared.at("public_key").get<std::string>().size() == 44, "prepare key");
-    check(run("prepare").at("public_key") == prepared.at("public_key"), "prepare idempotency");
-    auto bound = run("bind", {{"code", "fixture-bind-code"}});
-    check(bound.at("ok") == true && bound.at("phase") == "offline" && !bound.contains("public_key"), "bind result");
+    const auto grant = run("authorize");
+    check(grant.at("phase") == "authorizing" && grant.at("user_code") == "TEST-CODE", "browser authorization code");
+    check(!grant.contains("device_code") && !grant.contains("public_key") && !grant.contains("proof"), "grant secret projection");
+    check(run("authorize").at("user_code") == grant.at("user_code"), "authorize idempotency");
     const auto deadline = std::chrono::steady_clock::now() + 15s;
     while (!std::filesystem::exists(fixture / "registered-heartbeat")) {
       check(std::chrono::steady_clock::now() < deadline, "registered heartbeat did not arrive");
       std::this_thread::sleep_for(20ms);
     }
-    check(connector::status().at("phase") == "offline", "must await successful registered heartbeat");
+    check(connector::status().at("phase") != "online", "must await successful registered heartbeat");
     std::ofstream(fixture / "heartbeat-release").put('\n');
     const auto online = wait_status([](const auto &j) { return j.at("phase") == "online" && j.at("pending").size() == 1; }, "online after heartbeat");
     check(online.at("device_code") == "CODEFIRST" && online.at("pending")[0].at("label") == "Requester / Test device [0123456789ABCDEF]", "online projection");
@@ -92,6 +90,17 @@ int main(int argc, char **argv) {
     check(run("consent-http", {{"origin", origin}}).at("phase") == "offline", "DPAPI retained identity");
     auto resumed = wait_status([](const auto &j) { return j.at("phase") == "online"; }, "resumed online");
     check(!resumed.contains("device_code") && resumed.at("pending").empty(), "transient data not persisted");
+    const auto failed_logout = run("logout");
+    check(failed_logout.at("ok") == false && failed_logout.at("signed_in") == true, "temporary failure retains identity");
+    const auto logged_out = run("logout");
+    check(logged_out.at("phase") == "unbound" && logged_out.at("signed_in") == false, "self logout");
+    connector::stop();
+    connector::start();
+    check(run("consent-http", {{"origin", origin}}).at("phase") == "unbound", "self logout removed DPAPI identity");
+    check(run("authorize").at("phase") == "authorizing", "reauthorize after logout");
+    wait_status([](const auto &j) { return j.at("phase") == "online"; }, "reauthorized");
+    std::ofstream(fixture / "revoke").put('\n');
+    wait_status([](const auto &j) { return j.at("phase") == "unbound" && j.at("signed_in") == false; }, "portal revocation");
     {
       std::lock_guard lock(config_lock);
       settings.service_url = "http://127.0.0.1:1";

@@ -69,20 +69,42 @@ class Peer:
         self.message = None
         self.sessions = 0
         self.paths = []
+        self.grants = 0
+        self.polls = 0
+        self.logouts = 0
+        self.rejected_access = False
+        self.rejected_challenge = False
 
     def dispatch(self, method, path, auth, data):
-        public = {"/v1/host-bindings/redeem", "/v1/auth/device-challenge", "/v1/auth/device-token"}
+        public = {"/v1/device-grants", "/v1/device-grants/poll", "/v1/auth/device-challenge", "/v1/auth/device-token"}
         assert auth == (None if path in public else f"Bearer fixture-token-{self.sessions}")
-        assert method == ("GET" if "?state=pending" in path else "POST")
+        assert method == ("GET" if "?state=pending" in path else "DELETE" if path == "/v1/installations/self" else "POST")
         self.paths.append(path)
-        if path == "/v1/host-bindings/redeem":
-            assert self.key is None and set(data) == {"code", "public_key", "proof"}
-            assert data["code"] == "fixture-bind-code"
+        if path == "/v1/device-grants":
+            assert set(data) == {"role", "public_key", "label"} and data["role"] == "host"
+            assert data["label"] == "Foundation Sunshine" and self.key != data["public_key"]
             self.key = data["public_key"]
-            verify(self.key, data["proof"], f"kanade.host.bind.v1\nfixture-bind-code\n{self.key}")
-            return {"installation_id": "installation-one", "user_id": "owner-one"}
+            self.grants += 1
+            self.polls = 0
+            return dict(user_code="TEST-CODE", device_code="fixture-grant-secret", expires_at=self.expiry, interval=1)
+        if path == "/v1/device-grants/poll":
+            assert set(data) == {"device_code", "proof"} and data["device_code"] == "fixture-grant-secret"
+            verify(self.key, data["proof"], f"kanade.device.grant.v1\nfixture-grant-secret\n{self.key}")
+            self.polls += 1
+            return dict(status="pending") if self.polls == 1 else dict(status="approved", installation_id="installation-one", user_id="owner-one")
+        if path == "/v1/installations/self":
+            assert not data
+            self.logouts += 1
+            return (503, {}) if self.logouts == 1 else (204, None)
+        if path not in public and (self.root / "revoke").exists():
+            self.rejected_access = True
+            return 401, {"detail": {"code": "token_invalid"}}
         if path == "/v1/auth/device-challenge":
             assert data == {"installation_id": "installation-one"} and self.key
+            if (self.root / "revoke").exists():
+                assert self.rejected_access
+                self.rejected_challenge = True
+                return 404, {"detail": {"code": "installation_not_found"}}
             challenge = {"challenge_id": f"challenge-{self.sessions}", "nonce": f"nonce-{self.sessions}", "expires_at": self.expiry}
             self.message = canonical(dict(challenge, aud="kanade", v=1, type="kanade.device.login", installation_id="installation-one", user_id="owner-one", role="host"))
             return dict(challenge, canonical_message=self.message)
@@ -138,8 +160,10 @@ def main(executable):
                 length = int(self.headers.get("Content-Length", "0"))
                 assert 0 <= length <= 4096
                 data = json.loads(self.rfile.read(length)) if length else {}
-                out = json.dumps(peer.dispatch(self.command, self.path, self.headers.get("Authorization"), data)).encode()
-                self.send_response(200)
+                reply = peer.dispatch(self.command, self.path, self.headers.get("Authorization"), data)
+                status, content = reply if isinstance(reply, tuple) else (200, reply)
+                out = json.dumps(content).encode() if content is not None else b""
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(out)))
                 self.end_headers()
@@ -148,7 +172,7 @@ def main(executable):
                 errors.append("wire assertion failed")
                 self.send_error(500)
 
-        do_POST = do_GET = request
+        do_POST = do_GET = do_DELETE = request
 
     with tempfile.TemporaryDirectory(prefix="kanade-host-smoke-") as temp, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         peer = Peer(pathlib.Path(temp))
@@ -170,18 +194,21 @@ def main(executable):
         try:
             child = subprocess.run([executable, origin, temp], capture_output=True, timeout=75)
             logs = child.stdout + child.stderr
-            for forbidden in (b"fixture-bind-code", b"fixture-token", b"never-echo-refresh", b"decision-nonce", b"CODEFIRST", b"CODEROTATED"):
+            for forbidden in (b"fixture-grant-secret", b"fixture-token", b"never-echo-refresh", b"decision-nonce", b"CODEFIRST", b"CODEROTATED"):
                 assert forbidden not in logs, "sensitive fixture value in native process output"
             if child.returncode:
                 raise RuntimeError(logs.decode(errors="replace"))
-            assert not errors and peer.decided and peer.rotated and peer.sessions == 2
-            assert peer.paths[0] == "/v1/host-bindings/redeem"  # No requests before consent + prepare.
+            assert not errors and peer.decided and peer.rotated and peer.sessions == 5 and peer.logouts == 2 and peer.grants == 2
+            assert peer.rejected_access and peer.rejected_challenge
+            assert peer.paths[0] == "/v1/device-grants"  # No requests before consent.
             assert peer.paths.count("/v1/hosts") == 1
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
-                sealed, kind = winreg.QueryValueEx(key, key_name)
-                assert kind == winreg.REG_BINARY and len(sealed) >= 64
-                for forbidden in (b"installation-one", b"owner-one", b"fixture-token", b"fixture-bind-code", peer.key.encode()):
-                    assert forbidden not in sealed
+                try:
+                    winreg.QueryValueEx(key, key_name)
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise AssertionError("revocation left the stored identity")
         finally:
             server.shutdown()
             worker.join()

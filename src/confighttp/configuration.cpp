@@ -319,11 +319,10 @@ namespace confighttp::configuration {
         const auto &params = body.at("params");
         const char *field = nullptr;
         if (name == "consent-http") field = "origin";
-        else if (name == "bind") field = "code";
         else if (name == "approve" || name == "deny") field = "id";
         else if (name == "set-add-password") field = "password";
         if ((field && params.size() == 1 && params.contains(field) && params.at(field).is_string()) ||
-            (!field && (name == "prepare" || name == "rotate-code") && params.empty())) {
+            (!field && (name == "authorize" || name == "logout" || name == "rotate-code") && params.empty())) {
           try {
             write_json(response, web::StatusCode::ok, kanade::host_connector::action(name, params));
           }
