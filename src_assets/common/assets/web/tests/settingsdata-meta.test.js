@@ -6,10 +6,11 @@ import './helpers/foundationUi.mjs'
 const { SEARCH_INDEX, LABELS } = await import('../config/settingsData/index.js')
 const { SETTING_META } = await import('foundation-ui/settings/index.js')
 
-test('every setting of the search index has a tier and a control, and nothing else is in the registry', () => {
+test('every searchable setting is registered; the pinned registry may retain the deprecated updater key', () => {
   const ids = SEARCH_INDEX.map((e) => e.id)
   const missing = ids.filter((id) => !SETTING_META[id])
   assert.deepEqual(missing, [], `settings without a registry entry: ${missing.join(', ')}`)
-  const stray = Object.keys(SETTING_META).filter((id) => !ids.includes(id))
+  assert.ok(!ids.includes('notify_pre_releases'), 'the deprecated updater key has no Core control')
+  const stray = Object.keys(SETTING_META).filter((id) => !ids.includes(id) && id !== 'notify_pre_releases')
   assert.deepEqual(stray, [], `registry entries without a setting: ${stray.join(', ')}`)
 })

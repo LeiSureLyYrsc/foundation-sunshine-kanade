@@ -170,11 +170,11 @@ RDP session.
 
       global_prep_cmd = [{"do":"nircmd.exe setdisplay 1280 720 32 144","undo":"nircmd.exe setdisplay 2560 1440 32 144"}]
 
-`notify_pre_releases <https://localhost:47990/config/#notify_pre_releases>`__
+``notify_pre_releases`` (deprecated)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 **Description**
-   Whether to be notified of new pre-release versions of Sunshine.
+   Accepted for compatibility with older configuration files. This setting has no effect.
 
 **Default**
    ``disabled``

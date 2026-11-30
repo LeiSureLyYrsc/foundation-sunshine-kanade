@@ -10,8 +10,8 @@ test('search actions, status notices, the component page and the connect dialog 
   const shell = await read('../views/WebShell.vue')
   for (const line of [
     /@open-downloads="\(\) => \{ connect\.open\.value = false; jumpNav\.go\('downloads'\) \}"/,
-    /openPage: \(\) => jumpNav\.go\('components'\), openAbout: \(\) => jumpNav\.go\('about'\)/,
-    /go: \{ components: \(\) => jumpNav\.go\('components'\), microphone: \(\) => jumpNav\.go\('microphone'\), vdd: \(\) => jumpNav\.go\('vdd'\), update: \(\) => jumpNav\.go\('about'\) \}/,
+    /openPage: \(\) => jumpNav\.go\('components'\)/,
+    /go: \{ components: \(\) => jumpNav\.go\('components'\), microphone: \(\) => jumpNav\.go\('microphone'\), vdd: \(\) => jumpNav\.go\('vdd'\) \}/,
     /logs: \(\) => jumpNav\.go\('troubleshooting'\),\s*\n\s*exportDiag: \(\) => jumpNav\.go\('troubleshooting'\)/,
     /doctor: \(\) => jumpNav\.go\('doctor', \{ autostart: true \}\)/,
   ]) assert.match(shell, line)

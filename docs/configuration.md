@@ -222,13 +222,13 @@ provide the desktop of a separate RDP session.
     </tr>
 </table>
 
-### [notify_pre_releases](https://localhost:47990/config/#notify_pre_releases)
+### `notify_pre_releases` (deprecated)
 
 <table>
     <tr>
         <td>Description</td>
         <td colspan="2">
-            Whether to be notified of new pre-release versions of Sunshine.
+            Accepted for compatibility with older configuration files. This setting has no effect.
         </td>
     </tr>
     <tr>

@@ -85,7 +85,8 @@ int main(int argc, char **argv) {
     wait_status([](const auto &j) { return j.at("phase") == "online"; }, "recover from duplicate action");
     std::ofstream(fixture / "admin-rotation").put('\n');
     auto after_admin = run("set-add-password", {{"password", "fixture-password"}});
-    check(after_admin.at("ok") == true && !after_admin.contains("device_code"), "admin rotation invalidates cached plaintext without rotating again");
+    check(after_admin.at("ok") == true, "set-add-password after admin rotation must succeed");
+    check(!after_admin.contains("device_code") && !connector::status().contains("device_code"), "admin rotation invalidates cached plaintext without rotating again");
     check(run("rotate-code").at("device_code") == "CODEROTATED", "rotation");
     connector::stop();
     connector::start();

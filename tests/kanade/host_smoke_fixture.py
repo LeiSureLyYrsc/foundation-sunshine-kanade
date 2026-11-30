@@ -154,9 +154,7 @@ class Peer:
         raise AssertionError("unexpected request")
 
 
-def main(executable):
-    errors = []
-
+def fixture_handler(dispatch, errors):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -167,7 +165,7 @@ def main(executable):
                 length = int(self.headers.get("Content-Length", "0"))
                 assert 0 <= length <= 4096
                 data = json.loads(self.rfile.read(length)) if length else {}
-                reply = peer.dispatch(self.command, self.path, self.headers.get("Authorization"), data)
+                reply = dispatch(self.command, self.path, self.headers.get("Authorization"), data)
                 status, content = reply if isinstance(reply, tuple) else (200, reply)
                 out = json.dumps(content).encode() if content is not None else b""
                 self.send_response(status)
@@ -179,9 +177,17 @@ def main(executable):
                 errors.append("wire assertion failed")
                 self.send_error(500)
 
-        do_POST = do_GET = do_DELETE = request
+        do_POST = do_GET = do_DELETE = do_PUT = request
 
-    with tempfile.TemporaryDirectory(prefix="kanade-host-smoke-") as temp, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    return Handler
+
+
+def main(executable):
+    errors = []
+    def dispatch(*args):
+        return peer.dispatch(*args)
+
+    with tempfile.TemporaryDirectory(prefix="kanade-host-smoke-") as temp, ThreadingHTTPServer(("127.0.0.1", 0), fixture_handler(dispatch, errors)) as server:
         peer = Peer(pathlib.Path(temp))
         origin = f"http://127.0.0.1:{server.server_port}"
         key_name = hashlib.sha256(origin.encode()).hexdigest()
@@ -209,6 +215,10 @@ def main(executable):
             assert peer.rejected_access and peer.rejected_challenge
             assert peer.paths[0] == "/v1/device-grants"  # No requests before consent.
             assert peer.paths.count("/v1/hosts") == 1
+            password = peer.paths.index("/v1/hosts/host-one/add-password")
+            rotate = peer.paths.index("/v1/hosts/host-one/code:rotate")
+            assert peer.paths[password - 1] == "/v1/installations/heartbeat"
+            assert password < rotate and peer.paths.count("/v1/hosts/host-one/code:rotate") == 1
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
                 try:
                     winreg.QueryValueEx(key, key_name)

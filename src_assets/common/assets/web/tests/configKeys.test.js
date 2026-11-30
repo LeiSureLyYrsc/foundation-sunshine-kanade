@@ -10,7 +10,7 @@ const { labelOf } = await import('foundation-ui/settings/provider.js')
 
 // Every key the host reads from its configuration must be reachable in the settings search (by label in Chinese and English
 // and by its key name), unless it has no control in the Web UI at all. The list below is those keys: none of them had a
-// control in the original Web UI either (checked against the commit before the redesign), they are set in the config file.
+// control in the current Web UI. Some are historical compatibility keys.
 const NO_CONTROL = Object.freeze({
   amd_ltr_frames: 'no control in the original UI',
   generated_cover_style: 'chosen on the 应用程序 page (the style strip above the list), not on a settings page; the host takes the saved value at once',
@@ -19,6 +19,7 @@ const NO_CONTROL = Object.freeze({
   file_mapping_port: 'no control in the original UI',
   host_audio: 'runtime switch is on the current-stream page, not the settings search',
   keybindings: 'default kept by the configuration store, no control in the original UI',
+  notify_pre_releases: 'deprecated: parsed for existing configs, with no runtime effect or control',
   nvenc_lookahead_depth: 'commented out in the original UI',
   nvenc_lookahead_level: 'commented out in the original UI',
   nvenc_temporal_filter: 'commented out in the original UI',
