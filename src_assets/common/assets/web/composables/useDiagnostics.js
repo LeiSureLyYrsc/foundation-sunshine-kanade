@@ -7,14 +7,13 @@ import { osFromLog, saveBundle } from '../utils/diagnosticsFiles.js'
 // The data of the diagnostics page of the Web UI: the host log, the host configuration and the routes the host already has. Nothing here
 // sends anything anywhere; `collect` reads, `save` writes a file on this computer.
 
-export function useDiagnostics({ logs, config, update }) {
+export function useDiagnostics({ logs, config }) {
   const live = ref(true)
   const liveSession = ref(null)
   const text = computed(() => (logs.value === 'Loading...' ? '' : logs.value))
   const adapters = computed(() => (Array.isArray(config.value?.adapters) ? config.value.adapters.map((a) => a?.name).filter(Boolean) : []))
   const facts = computed(() => ({
     version: config.value?.version || '',
-    channel: update.channel.value === 'prerelease' ? 'pre-release' : update.channel.value,
     os: osFromLog(text.value),
     gpu: adapters.value,
     encoder: config.value?.active_encoder || '',

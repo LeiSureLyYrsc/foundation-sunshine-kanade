@@ -116,7 +116,7 @@ test('no Google script, SDK or measurement id is left in the Web UI', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(here, '../../../../../package.json'), 'utf8'))
   assert.ok(!pkg.dependencies?.firebase && !pkg.devDependencies?.firebase, 'the firebase package is not a dependency')
   assert.ok(!fs.existsSync(path.join(here, '../config/firebase.js')))
-  for (const f of ['config/telemetry.js', 'views/WebShell.vue', 'views/Home.vue', 'composables/useConfig.js', 'composables/useApps.js', 'composables/useVersion.js']) {
+  for (const f of ['config/telemetry.js', 'views/WebShell.vue', 'views/Home.vue', 'composables/useConfig.js', 'composables/useApps.js']) {
     assert.doesNotMatch(read(f), /firebase|gtag|googletagmanager|google-analytics|G-F20721ZDL1/i, f)
   }
 })

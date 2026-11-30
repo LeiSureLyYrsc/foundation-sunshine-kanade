@@ -27,6 +27,7 @@ namespace kanade::host_connector::win {
   void save(const std::string &origin, const Identity &identity);
   void remove(const std::string &origin, const Identity &identity);
   void generate(Identity &identity);
+  std::string computer_label();
   std::string public_key(const Identity &identity);
   std::string sign(const Identity &identity, std::string_view message);
 }

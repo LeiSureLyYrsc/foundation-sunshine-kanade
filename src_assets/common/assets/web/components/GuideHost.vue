@@ -37,7 +37,7 @@ const shell = inject('webShell', null)
 // The first screen (the project, the language: 跟随系统 by default) and the usage-count question are shown once: not again when the welcome page already went through them, and the question not at all where it was answered before.
 const seen = readProgress(null, GUIDE_STORAGE_KEY).visited
 const telemetry = useTelemetryConsent({ api: { getJson: (path) => apiJson(path), postJson: (path, body) => apiJson(path, { method: 'POST', body }) } })
-const steps = computed(() => buildGuideSteps({ mode: props.mode, skip: ['account', 'update', ...props.skip, ...(seen.includes('intro') ? ['intro'] : [])] }))
+const steps = computed(() => buildGuideSteps({ mode: props.mode, skip: ['account', 'update', 'channel', ...props.skip, ...(seen.includes('intro') ? ['intro'] : [])] }))
 const { state, callbacks } = useGuide()
 const guideLocale = computed(() => activeLocale.value || props.locale)
 const flowState = computed(() => ({

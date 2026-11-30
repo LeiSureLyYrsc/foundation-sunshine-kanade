@@ -31,7 +31,7 @@ const { t, locale, setLocaleMessage } = useI18n()
 const selectedLocale = ref('en')
 
 // Nothing is asked about what is sent: the first screen tells once (the notice of the shared guide) and 关于 › 隐私 holds the switches
-const steps = buildGuideSteps({ skip: ['update'] })
+const steps = buildGuideSteps({ skip: ['update', 'channel'] })
 const { state, callbacks: hostCallbacks } = useGuide()
 state.account.exists = false
 // The language of the first screen: 跟随系统 (the default, stored as such) or a language; shown at once

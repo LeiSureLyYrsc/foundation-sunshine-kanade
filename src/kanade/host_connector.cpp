@@ -83,7 +83,8 @@ namespace kanade::host_connector {
       bool http_consent = false;
       bool online = false;
       std::chrono::steady_clock::time_point heartbeat_due {};
-      std::string token, device_code;
+      std::string token;
+      protocol::HostCode device_code;
       std::string grant_secret, user_code;
       std::int64_t grant_expiry = 0, poll_interval = 0;
       std::chrono::steady_clock::time_point poll_due {};
@@ -96,6 +97,7 @@ namespace kanade::host_connector {
       // Never wait on network or cryptography to report status.
       json latest;
       std::uint64_t latest_revision = 0;
+      std::chrono::steady_clock::time_point latest_code_due {};
       std::vector<Candidate> latest_candidates, displayed_candidates;
 
       void drop_token() {
@@ -107,7 +109,7 @@ namespace kanade::host_connector {
       void reset() {
         drop_token();
         clear_grant();
-        device_code.clear();
+        device_code = {};
         pending.clear();
         identity.reset();
         http_consent = online = false;
@@ -127,7 +129,7 @@ namespace kanade::host_connector {
         removing_identity = true;
         drop_token();
         clear_grant();
-        device_code.clear();
+        device_code = {};
         pending.clear();
         online = false;
         heartbeat_due = {};
@@ -175,7 +177,7 @@ namespace kanade::host_connector {
             out["user_code"] = user_code;
             out["grant_expires_at"] = grant_expiry;
           }
-          if (!device_code.empty()) out["device_code"] = device_code;
+          if (device_code.visible(online)) out["device_code"] = device_code.plaintext;
           for (const auto &c : pending) if (c.expiry > now()) out["pending"].push_back({{"id", c.id}, {"label", c.label}, {"expires_at", c.expiry}});
         }
         if (last_error) out["error"] = last_error;
@@ -188,6 +190,7 @@ namespace kanade::host_connector {
         if (revision.load() != generation) return out;
         latest = out;
         latest_revision = generation;
+        latest_code_due = heartbeat_due;
         latest_candidates = pending;
         return out;
       }
@@ -299,17 +302,18 @@ namespace kanade::host_connector {
         if (id(reply, "installation_id") != identity->installation) throw "wrong_host";
         if (reply.at("host_id").is_null()) {
           if (!identity->host.empty()) throw "wrong_host";
-          auto registered = call(Endpoint::register_host, {{"display_name", "Foundation Sunshine"}});
+          auto registered = call(Endpoint::register_host, {{"display_name", win::computer_label()}});
           const auto &host = registered.at("host");
           if (id(host, "owner_id") != identity->user) throw "wrong_host";
           save_host(id(host, "id"));
-          device_code = id(registered, "device_code");
+          device_code = {id(registered, "device_code"), protocol::code_version(host)};
           reply = call(Endpoint::heartbeat, json::object());
           if (id(reply, "installation_id") != identity->installation || id(reply, "host_id") != identity->host) throw "wrong_host";
         }
         else {
           save_host(id(reply, "host_id"));
         }
+        device_code.observe(reply);
         heartbeat_due = std::chrono::steady_clock::now() + 25s;
       }
 
@@ -357,7 +361,7 @@ namespace kanade::host_connector {
         }
         online = false;
         last_error = std::string_view(reason) == "signed_out" ? nullptr : reason;
-        if (std::string_view(reason) == "wrong_host") device_code.clear();
+        if (std::string_view(reason) == "wrong_host") device_code = {};
       }
 
       void tick() {
@@ -409,7 +413,7 @@ namespace kanade::host_connector {
             identity = prepared;
           }
           const auto reply = call(Endpoint::grant, {{"role", "host"}, {"public_key", win::public_key(*identity)},
-            {"label", "Foundation Sunshine"}}, {}, false);
+            {"label", win::computer_label()}}, {}, false);
           const auto expiry = unix_time(reply, "expires_at");
           const auto interval = unix_time(reply, "interval");
           if (expiry <= now() || expiry > now() + 3600 || interval < 1 || interval > 300) throw "invalid_response";
@@ -462,10 +466,11 @@ namespace kanade::host_connector {
           authenticate();
           heartbeat();
           if (name == "rotate-code") {
-            device_code.clear();
+            device_code = {};
             const auto reply = call(Endpoint::rotate, json::object(), identity->host);
             if (id(reply, "id") != identity->host) throw "wrong_host";
-            device_code = id(reply, "device_code");
+            device_code = {id(reply, "device_code"), protocol::code_version(reply)};
+            heartbeat();
           }
           else {
             const auto reply = call(Endpoint::password, {{"password", password}}, identity->host);
@@ -528,6 +533,7 @@ namespace kanade::host_connector {
         std::lock_guard lock(published);
         if (running && latest.is_object() && latest_revision == revision.load() && latest["enabled"] == current.enabled && latest["origin"] == current.service_url) {
           auto out = latest;
+          if (std::chrono::steady_clock::now() >= latest_code_due) out.erase("device_code");
           if (out.contains("grant_expires_at") && out["grant_expires_at"].get<std::int64_t>() <= now()) {
             out.erase("user_code");
             out.erase("grant_expires_at");

@@ -4,6 +4,30 @@
 
 namespace protocol = kanade::host_connector::protocol;
 
+TEST(KanadeHostProtocol, AdminRotationInvalidatesCachedPlaintextWithoutReplacement) {
+  protocol::HostCode code {"001234", 1};
+  code.observe({{"code_version", 1}});
+  EXPECT_TRUE(code.visible(true));
+  EXPECT_FALSE(code.visible(false));
+  EXPECT_EQ(code.plaintext, "001234");
+  code.observe({{"code_version", 2}});
+  EXPECT_FALSE(code.visible(true));
+  EXPECT_TRUE(code.plaintext.empty());
+  code.observe({{"code_version", 1}});
+  EXPECT_FALSE(code.visible(true));
+}
+
+TEST(KanadeHostProtocol, UnverifiableHeartbeatNeverExposesPlaintext) {
+  using protocol::json;
+  for (const auto &reply : {json::object(), json{{"code_version", nullptr}}, json{{"code_version", "1"}}, json{{"code_version", -1}}}) {
+    protocol::HostCode code {"000321", 1};
+    code.observe(reply);
+    EXPECT_FALSE(code.visible(true));
+  }
+  protocol::HostCode legacy {"000321", std::nullopt};
+  EXPECT_FALSE(legacy.visible(true));
+}
+
 TEST(KanadeHostProtocol, GrantSignsExactBytesWithoutTrailingNewline) {
   EXPECT_EQ(protocol::grant_message("Some-code_9", "KEY="), "kanade.device.grant.v1\nSome-code_9\nKEY=");
 }

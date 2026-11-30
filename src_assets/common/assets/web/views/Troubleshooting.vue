@@ -87,7 +87,6 @@ import { useTroubleshooting } from '../composables/useTroubleshooting.js'
 import { useLogout } from '../composables/useLogout.js'
 import { useAiDiagnosis } from '../composables/useAiDiagnosis.js'
 import { useDiagnostics } from '../composables/useDiagnostics.js'
-import { useUpdateStatus } from '../composables/useUpdateStatus.js'
 import { hostData } from '../composables/hostData.js'
 import { openExternalUrl } from '../utils/helpers.js'
 import { apiFetch } from '../utils/apiFetch.js'
@@ -177,7 +176,7 @@ async function downloadLogs() {
 }
 
 const hostConfig = ref(null)
-const diag = useDiagnostics({ logs, config: hostConfig, update: useUpdateStatus() })
+const diag = useDiagnostics({ logs, config: hostConfig })
 watch(diag.live, (on) => { if (on) { refreshLogs(); startLogRefresh() } else stopLogRefresh() })
 const shell = inject('webShell', null)
 const openUrl = (url) => { openExternalUrl(url).catch((error) => console.error('Failed to open external URL:', error)) }

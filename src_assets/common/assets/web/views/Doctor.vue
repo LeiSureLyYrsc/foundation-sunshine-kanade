@@ -40,7 +40,6 @@ import LogDiagnosisModal from '../components/LogDiagnosisModal.vue'
 import { useAiDiagnosis } from '../composables/useAiDiagnosis.js'
 import { createUsbRootDoctor } from '../composables/useUsbRootDoctor.js'
 import { useDiagnostics } from '../composables/useDiagnostics.js'
-import { useUpdateStatus } from '../composables/useUpdateStatus.js'
 import { hostData } from '../composables/hostData.js'
 import { apiFetch } from '../utils/apiFetch.js'
 import { openExternalUrl } from '../utils/helpers.js'
@@ -65,7 +64,7 @@ const request = async (path) => {
 }
 
 const hostConfig = ref(null)
-const diag = useDiagnostics({ logs: ref(''), config: hostConfig, update: useUpdateStatus() })
+const diag = useDiagnostics({ logs: ref(''), config: hostConfig })
 onMounted(async () => {
   diag.loadClients()
   try { hostConfig.value = await hostData.refresh('config') } catch { /* the names stay unknown */ }

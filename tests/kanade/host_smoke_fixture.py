@@ -78,11 +78,13 @@ class Peer:
     def dispatch(self, method, path, auth, data):
         public = {"/v1/device-grants", "/v1/device-grants/poll", "/v1/auth/device-challenge", "/v1/auth/device-token"}
         assert auth == (None if path in public else f"Bearer fixture-token-{self.sessions}")
-        assert method == ("GET" if "?state=pending" in path else "DELETE" if path == "/v1/installations/self" else "POST")
+        assert method == ("GET" if "?state=pending" in path else "DELETE" if path == "/v1/installations/self" else
+                          "PUT" if path.endswith("/add-password") else "POST")
         self.paths.append(path)
         if path == "/v1/device-grants":
             assert set(data) == {"role", "public_key", "label"} and data["role"] == "host"
-            assert data["label"] == "Foundation Sunshine" and self.key != data["public_key"]
+            assert data["label"] and len(data["label"]) <= 128 and self.key != data["public_key"]
+            self.label = data["label"]
             self.key = data["public_key"]
             self.grants += 1
             self.polls = 0
@@ -122,11 +124,13 @@ class Peer:
                 while not (self.root / "heartbeat-release").exists():
                     assert time.monotonic() < end
                     time.sleep(.01)
-            return dict(installation_id="installation-one", host_id="host-one" if self.registered else None)
+            version = 3 if self.rotated else 2 if (self.root / "admin-rotation").exists() else 1
+            return dict(installation_id="installation-one", host_id="host-one" if self.registered else None,
+                        code_version=version if self.registered else None)
         if path == "/v1/hosts":
-            assert not self.registered and data == {"display_name": "Foundation Sunshine"}
+            assert not self.registered and data == {"display_name": self.label}
             self.registered = True
-            return dict(host=dict(id="host-one", owner_id="owner-one"), device_code="CODEFIRST")
+            return dict(host=dict(id="host-one", owner_id="owner-one", code_version=1), device_code="CODEFIRST")
         if path == "/v1/hosts/host-one/pair-requests?state=pending":
             assert self.registered and data == {}
             row = dict(id="request-one", host_id="host-one", state="pending", expires_at=self.expiry, nonce="decision-nonce",
@@ -143,7 +147,10 @@ class Peer:
         if path == "/v1/hosts/host-one/code:rotate":
             assert self.decided and not self.rotated and data == {}
             self.rotated = True
-            return {"id": "host-one", "device_code": "CODEROTATED"}
+            return {"id": "host-one", "device_code": "CODEROTATED", "code_version": 3}
+        if path == "/v1/hosts/host-one/add-password":
+            assert data == {"password": "fixture-password"} and not self.rotated
+            return {"id": "host-one"}
         raise AssertionError("unexpected request")
 
 

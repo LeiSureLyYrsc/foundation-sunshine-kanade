@@ -83,6 +83,9 @@ int main(int argc, char **argv) {
     check(approved.at("ok") == true && approved.at("pending").empty(), "approval");
     check(!run("approve", {{"id", "request-one"}}).at("ok").get<bool>(), "repeat approval");
     wait_status([](const auto &j) { return j.at("phase") == "online"; }, "recover from duplicate action");
+    std::ofstream(fixture / "admin-rotation").put('\n');
+    auto after_admin = run("set-add-password", {{"password", "fixture-password"}});
+    check(after_admin.at("ok") == true && !after_admin.contains("device_code"), "admin rotation invalidates cached plaintext without rotating again");
     check(run("rotate-code").at("device_code") == "CODEROTATED", "rotation");
     connector::stop();
     connector::start();

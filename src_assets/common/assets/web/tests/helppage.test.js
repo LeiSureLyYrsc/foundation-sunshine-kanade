@@ -5,6 +5,14 @@ import fs from 'node:fs'
 // 帮助与关于 of the Web UI: the four tiles first, then the way to 关于; the About page keeps its own layout (no tiles)
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
 
+test('packaged Web UI entry points do not fetch application releases or post updater messages', () => {
+  for (const path of ['../views/WebShell.vue', '../views/Home.vue', '../views/About.vue', '../views/Help.vue',
+    '../composables/useComponentStatus.js', '../composables/useGuide.js']) {
+    assert.doesNotMatch(read(path), /useUpdateStatus|useVersion\.js|fetchVersions|\/Sunshine\/releases|native-updat|VersionCard/, path)
+  }
+  assert.equal(fs.existsSync(new URL('../composables/useVersion.js', import.meta.url)), false)
+})
+
 test('the help rail opens 帮助与关于 (the tiles and the way to 关于); 关于 opens over it', () => {
   const shell = read('../views/WebShell.vue')
   const help = shell.indexOf("'help-page': { rail: 'help', list: false")
@@ -16,13 +24,11 @@ test('the help rail opens 帮助与关于 (the tiles and the way to 关于); 关
 
 test('the tiles are on 帮助与关于 and nowhere else: not on the About page', () => {
   const help = read('../views/Help.vue')
-  assert.match(help, /<MHelpTiles/)
-  assert.match(help, /@open-update="shell\?\.nav\.go\('about', \{ openUpdate: true \}\)"/, 'an update waits on 关于, where the update sheet is: pressing 更新 opens it there already open')
-  assert.match(read('../views/About.vue'), /const sheet = ref\(!!props\.params\?\.openUpdate\)/, 'the About page opens the sheet only when asked: the ordinary way in leaves it closed')
-  assert.match(help, /@doctor="shell\?\.nav\.go\('doctor', \{ autostart: true \}\)"/)
-  assert.match(help, /@downloads="shell\?\.nav\.go\('downloads'\)"/)
-  assert.match(help, /aboutLine\(installed\.value, \{ state: update\.state\.value \}/, 'the second line of 关于 says the update state')
+  assert.match(help, /@click="shell\?\.nav\.go\('doctor', \{ autostart: true \}\)"/)
+  assert.match(help, /@click="shell\?\.nav\.go\('downloads'\)"/)
+  assert.match(help, /<MFeedbackCard/)
   const about = read('../views/About.vue')
-  assert.ok(!/MHelpTiles/.test(about), 'the About page has no tiles')
-  assert.match(about, /<template #help>/, 'its own help rows are as they were')
+  assert.doesNotMatch(help + about, /MHelpTiles|MAbout|open-update|useUpdateStatus|VersionCard/)
+  assert.match(about, /\/api\/version/)
+  assert.match(about, /PROJECT_LINKS/)
 })

@@ -18,6 +18,19 @@
 #include <vector>
 
 namespace kanade::host_connector::win {
+  std::string computer_label() {
+    wchar_t name[MAX_COMPUTERNAME_LENGTH + 1] {};
+    DWORD length = MAX_COMPUTERNAME_LENGTH + 1;
+    if (!GetComputerNameW(name, &length)) return "Foundation Sunshine";
+    std::string label;
+    for (DWORD i = 0; i < length; ++i) {
+      const auto c = name[i];
+      label += (c < 128 && protocol::segment(std::string(1, static_cast<char>(c)))) ? static_cast<char>(c) : '-';
+    }
+    if (label.find_first_not_of("-_") == std::string::npos) return "Foundation Sunshine";
+    return label;
+  }
+
   namespace {
     using protocol::json;
     constexpr DWORD max_payload = 128 * 1024;

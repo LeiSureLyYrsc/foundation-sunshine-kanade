@@ -18,22 +18,6 @@
       <MHomeDash v-model:edit="edit" :cards="cards" :details="allDetails" :ctx="dashCtx" storage-key="web-home" :texts="dashTexts" :config="hostConfig" :locale="locale" :layout-store="layoutStore" @action="onAction" />
     </MPage>
 
-    <!-- Update sheet: current -> new, channel, driver notice, short release notes, link to the release (this page cannot install) -->
-    <VersionCard
-      v-if="showVersion"
-      v-model="versionSheet"
-      :version="version"
-      :github-version="githubVersion"
-      :pre-release-version="preReleaseVersion"
-      :notify-pre-releases="notifyPreReleases"
-      :loading="loading"
-      :check-failed="versionCheckStatus === VERSION_CHECK_STATUS.ERROR"
-      :installed-version-not-stable="installedVersionNotStable"
-      :stable-build-available="stableBuildAvailable"
-      :pre-release-build-available="preReleaseBuildAvailable"
-      :build-version-is-dirty="buildVersionIsDirty"
-      @retry="fetchVersions(hostConfig)"
-    />
     <MAnnouncementSheet v-if="showAnnouncements" v-model="announceOpen" :items="announcements.list.value" :title="homeTexts(locale).annTitle" :texts="announceTexts" :close-label="$t('_common.close')" @dismiss="announcements.dismiss" @open-url="openExternalUrl" />
     <MSupportSheet v-if="showSponsors" v-model="sponsorSheet" :title="$t('home.dash.sponsor')" :sections="supportSections" :close-label="$t('_common.close')" @open="onSupportOpen" />
     <ResourceSheet v-if="showLinks" v-model="linksSheet" />
@@ -66,7 +50,6 @@ import { useVddSettings } from '../composables/useVddSettings.js'
 import { useSharedConfig } from '../composables/configStore.js'
 import { hasOpened, lazyPane } from '../utils/lazyPane.js'
 import ConfirmDialog from '../components/common/ConfirmDialog.vue'
-import { VERSION_CHECK_STATUS, useVersion } from '../composables/useVersion.js'
 import { useLogs } from '../composables/useLogs.js'
 import { useSetupWizard } from '../composables/useSetupWizard.js'
 import { useReach } from '../composables/useReach.js'
@@ -99,7 +82,6 @@ const platform = computed(() => hostConfig.value?.platform)
 watch(platform, (value) => setPlatformHint(value), { immediate: true })
 const announcements = useAnnouncements({ locale, version: computed(() => hostConfig.value?.version) })
 const lazySheet = (load) => lazyPane(load, { loading: () => null })
-const VersionCard = lazySheet(() => import('../components/common/VersionCard.vue'))
 const ResourceSheet = lazySheet(() => import('../components/common/ResourceSheet.vue'))
 const MSupportSheet = lazySheet(() => import('foundation-ui/vue/MSupportSheet.vue'))
 const MAnnouncementSheet = lazySheet(() => import('foundation-ui/vue/MAnnouncementSheet.vue'))
@@ -243,17 +225,8 @@ const openGuide = async () => (await import('../utils/guideLauncher.js')).openGu
 const downloadFor = (id) => { window.location.href = `/downloads?platform=${encodeURIComponent(id)}` }
 
 // ---- Host status and version (unchanged behaviour of the old home) ----
-const {
-  version, githubVersion, preReleaseVersion, notifyPreReleases, versionCheckStatus, loading, installedVersionNotStable,
-  stableBuildAvailable, preReleaseBuildAvailable, buildVersionIsDirty, fetchVersions,
-} = useVersion()
-const versionSheet = ref(false)
-const showVersion = hasOpened(versionSheet)
-const hasStableUpdate = computed(() => stableBuildAvailable.value)
-const hasPreReleaseUpdate = computed(() => notifyPreReleases.value && preReleaseBuildAvailable.value)
-const updateLabel = computed(() => (hasStableUpdate.value ? t('index.new_stable') : hasPreReleaseUpdate.value ? t('index.new_pre_release') : ''))
 const versionLabel = computed(() => {
-  const current = version.value?.version || hostConfig.value?.version
+  const current = hostConfig.value?.version
   return current ? `Ver ${current}` : ''
 })
 
@@ -274,7 +247,7 @@ const model = computed(() => {
   const s = session.value
   const sy = sys.value
   const base = buildHomeModel({
-    host: { name: hostConfig.value?.sunshine_name || 'Sunshine', platform: PLATFORM_NAMES[platform.value] || '', version: versionLabel.value, running: hostStatus.value !== 'error', update: updateLabel.value },
+    host: { name: hostConfig.value?.sunshine_name || 'Sunshine', platform: PLATFORM_NAMES[platform.value] || '', version: versionLabel.value, running: hostStatus.value !== 'error' },
     session: s ? { ...s, fpsMeasured: perf.value?.fps, latencyMs: perf.value?.avgMs, latencyP95Ms: perf.value?.p95Ms, latencyLastMs: perf.value?.lastMs, capture: perf.value?.capture, uptimeMs: perf.value?.uptimeMs } : null,
     sessionCount: live.sessions.value.length,
     series: { cpu: series.cpu.value, gpu: series.gpu.value, bitrate: series.bitrate.value, fps: series.fps.value, latency: perf.value?.series || [] },
@@ -295,8 +268,6 @@ const model = computed(() => {
     ? { label: t('home.dash.gamepad_type'), icon: 'sports_esports', value: gamepadMode.value, busy: gamepadBusy.value, options: ['auto', 'x360', 'ds4', 'ds5'].filter((m) => m !== 'ds4' && m !== 'x360' ? true : platform.value !== 'linux').map((value) => ({ value, label: PAD_LABELS.value[value] })), switches: [] }
     : null
   if (base.strip && ds4Hint.value) base.strip.note = t(ds4Hint.value.key)
-  // the version sheet is the details of the host card (release notes, update channels)
-  base.details = { ...base.details, hero: { external: true } }
   return base
 })
 // the shared virtual display control and the store the settings page uses, so a change in one shows in the other
@@ -310,7 +281,7 @@ const catalogueInput = computed(() => {
     sampleSec: SAMPLE_SEC, vddStore: live.vdd.value ? vddStore : null,
     reach: reach.view.report, reachChecking: reach.view.status === 'loading', reachStatus: reach.view.status, reachCause: reach.view.cause, reachHttp: reach.view.http, reachProgress: reach.view.progress,
     sysinfo: nics.info.value,
-    host: { version: versionLabel.value, update: updateLabel.value },
+    host: { version: versionLabel.value },
     session: s ? { ...s, fpsMeasured: perf.value?.fps, latencyMs: perf.value?.avgMs, latencyP95Ms: perf.value?.p95Ms, uptimeMs: perf.value?.uptimeMs, frameRates: perf.value?.frameRates, perfCapture: perf.value?.capture, ...pipelineAverages({ pipeline: perf.value?.sessionId === s.session_id ? perf.value?.pipeline : null }) } : null,
     mic: live.mic.value,
     history: { samples: history.samples, sessions: history.sessions, days: history.days, last: () => history.last() },
@@ -346,7 +317,7 @@ const smartSignals = computed(() => ({
   problems: startup.value.length, problemComponents: compRows().filter((r) => r.state === 'error' || r.state === 'warn').map((r) => r.id),
   recentErrors: logErrors.value?.rows.length || 0, isNew: isNew.value,
   wifiHost: nics.defaultNic.value?.type === 'wifi', linkSlowMbps: nics.defaultNic.value?.link_speed_mbps && nics.defaultNic.value.link_speed_mbps < 1000 ? nics.defaultNic.value.link_speed_mbps : 0,
-  reachBad: reachProblem.value, updateAvailable: !!updateLabel.value,
+  reachBad: reachProblem.value,
 }))
 // The overview is drawn (not its skeleton) once what it is drawn from is known: the host's config, apps, log and gamepad type, the session and the paired clients, and for a running stream the keys, the cover and the
 // colours of the host card. A visit after the first starts from what it kept (nothing is waited for); a first visit waits for the reads, which go out together, and for at most SETTLE_CAP_MS, so a host that
@@ -381,7 +352,6 @@ function onAction(a) {
     case 'add-app': go('apps'); if (webShell) webShell.pending.value = 'addApp'; break
     case 'scan-games': go('apps'); if (webShell) webShell.pending.value = 'scanGames'; break
     case 'open': go({ vdd: 'config', settings: 'config', clients: 'pin', diagnostics: 'troubleshooting' }[a.value] || a.value); break
-    case 'detail-external': versionSheet.value = true; break
     case 'guide-go': { const to = GUIDE_TARGET[a.value.id]; if (to === 'welcome') openGuide(); else if (to === 'clients') pairClient(); else go(to === 'downloads' ? 'downloads' : to) } break
     case 'guide-skip': guide.toggle(a.value); break
     case 'download': downloadFor(a.value); break
@@ -429,7 +399,6 @@ const ds5Tune = createQueuedCalls(async ({ key, value }) => {
   try { const d = await apiPostJson('/api/dualsense/tuning', { schema: 'ALK-DS5T/1', values: { [key]: value } }); if (d?.status === false) say(T.value.dsFailed); else shellLive.refresh?.() } catch { say(T.value.dsFailed) }
 }, (a) => a.key)
 const onTableRow = (row) => go(row.tab === 'errors' || row.tab === 'sessions' ? 'troubleshooting' : 'pin')
-const onDetail = (id) => { if (id === 'hero') versionSheet.value = true }
 
 // ---- Sheets, confirmations ----
 const sponsorSheet = ref(false)
@@ -502,8 +471,7 @@ onMounted(async () => {
     reads.config = true
     void nextTick(() => trackEvents.homeReady())
     if (checkSetupWizard(config)) void import('../utils/guideLauncher.js').then((m) => m.maybeAutoOpenGuide({ ignorePaired: true }))
-    await fetchVersions(config)
-    if (!unmounted && version.value) document.title += ` Ver ${version.value.version}`
+    if (config?.version) document.title += ` Ver ${config.version}`
   } catch (e) {
     hostStatus.value = 'error'
     reads.config = true

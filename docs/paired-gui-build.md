@@ -62,8 +62,12 @@ a fresh destination:
 ```
 
 Omit `-RunId` only when you want to discover an eligible successful dispatch for
-the exact current gitlink. Configure a development build with `FETCH_GUI=OFF`
-and `GUI_DIR=<fresh-path>`. Preserve the generated `paired-build.json` and the
+the exact current gitlink. The ordinary Core installer does not include the full
+desktop Panel. To opt in, configure with `SUNSHINE_PACKAGE_GUI_AGENT=ON` and
+`GUI_DIR=<absolute-fresh-path>`. CMake checks the staged manifest's fork, exact
+gitlink, and the executable and Stylus plugin hashes. It does not fetch a public
+release or select an existing local build. Restage older manifests that lack
+the per-file hashes. Preserve the generated `paired-build.json` and the
 Core package's own run/attempt/checksum as separate provenance. The Panel artifact
 and the Core portable archive have different hashes and identify different
 objects.

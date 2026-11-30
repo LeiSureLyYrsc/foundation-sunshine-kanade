@@ -3,7 +3,6 @@ import { apiFetch, apiJson, parseJsonResponse } from '../utils/apiFetch.js'
 import { askConfirm } from './askDialog.js'
 import { installFromFile, uninstallChoice } from '../utils/sparxie/componentInstall.js'
 import { useShellLive } from './useShellLive.js'
-import { useUpdateStatus } from './useUpdateStatus.js'
 
 // The component status of the Web UI: the external components, as far as the host reports them through its own routes (the virtual display, the Vulkan HDR component, the microphone). The
 // drivers and the NVIDIA runtimes are managed by the control panel and have no route on the host: they have no source here and say so on their cards. The DualSense, encoder and host checks
@@ -19,15 +18,13 @@ const dualsenseRaw = (snapshot) => {
   }
 }
 
-export function useComponentStatus({ locale, openPage, openAbout } = {}) {
+export function useComponentStatus({ locale, openPage } = {}) {
   if (controller) return controller
   // the page that owns an update sheet sets `hooks.openUpdate`; without one the host row leads to the about page, which has it
-  const hooks = { openUpdate: null }
   const live = useShellLive()
-  const update = useUpdateStatus()
   const config = async (fresh) => (fresh || !live.config.value ? (live.config.value = await apiJson('/api/config')) : live.config.value)
   const encoderOf = (cfg) => (cfg ? { active: cfg.active_encoder, hevc: cfg.hevc_mode, av1: cfg.av1_mode } : null)
-  const hostOf = (cfg) => ({ version: cfg?.version, reachable: !!cfg, update: update.state.value === 'available' ? 'available' : update.state.value === 'latest' ? 'latest' : update.state.value === 'error' ? 'error' : '', next: update.nextVersion.value || '' })
+  const hostOf = (cfg) => ({ version: cfg?.version, reachable: !!cfg })
 
   const sparxieCall = async (url, body) => {
     const response = await apiFetch(url, body === undefined ? {} : { method: 'POST', body })
@@ -45,12 +42,11 @@ export function useComponentStatus({ locale, openPage, openAbout } = {}) {
       dualsense: async () => dualsenseRaw(await apiJson('/api/dualsense/tuning')),
       mic: async () => { const s = await apiJson('/api/microphone/status'); return { state: microphoneState(s), backend: s?.active_backend || s?.configured_backend } },
       encoder: { read: async () => encoderOf(await config(false)), fresh: async () => encoderOf(await config(true)) },
-      host: { read: async () => hostOf(await config(false)), fresh: async () => { const cfg = await config(true); await update.check(false); return hostOf(cfg) } },
+      host: { read: async () => hostOf(await config(false)), fresh: async () => hostOf(await config(true)) },
       sparxie: () => sparxieCall('/api/sparxie/status'),
     },
     actions: {
       vdd: { note: 'viaPanel' }, usb: { note: 'viaPanel' }, vigem: { note: 'viaPanel' }, mouse: { note: 'viaPanel' }, vulkan: { note: 'viaPanel' }, mic: { note: 'viaPanel' },
-      host: { update: { run: () => (hooks.openUpdate ? hooks.openUpdate() : openAbout?.()) } },
       sparxie: {
         import: {
           label: (S, row) => (!row || row.state === 'missing' || row.state === 'unknown' ? S.sparxie.fromFile : S.sparxie.update),
@@ -95,6 +91,5 @@ export function useComponentStatus({ locale, openPage, openAbout } = {}) {
       },
     },
   }))
-  controller.hooks = hooks
   return controller
 }

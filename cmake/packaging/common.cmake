@@ -47,45 +47,15 @@ install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/assets/web"
 
 # The full desktop Panel is optional; Core carries its own lightweight tray.
 if(WIN32)
-    option(SUNSHINE_PREFER_LOCAL_GUI "Prefer a locally-built Tauri GUI over the downloaded GUI binary" ON)
     option(SUNSHINE_PACKAGE_GUI_AGENT "Package the optional full desktop Panel and its user-session tray agent." OFF)
     if(SUNSHINE_ENABLE_GUI_AGENT AND NOT SUNSHINE_PACKAGE_GUI_AGENT)
         message(FATAL_ERROR "SUNSHINE_ENABLE_GUI_AGENT=ON requires SUNSHINE_PACKAGE_GUI_AGENT=ON so the selected tray agent is packaged.")
     endif()
 
-    set(_local_gui_dir "")
-    if(SUNSHINE_PACKAGE_GUI_AGENT AND SUNSHINE_PREFER_LOCAL_GUI)
-        set(TAURI_TARGET_DIR "${SUNSHINE_SOURCE_ASSETS_DIR}/common/sunshine-control-panel/src-tauri/target")
-        set(_candidate_gui_dirs
-                "${TAURI_TARGET_DIR}/release"
-                "${TAURI_TARGET_DIR}/x86_64-pc-windows-gnu/release"
-                "${TAURI_TARGET_DIR}/x86_64-pc-windows-msvc/release")
-        set(_local_gui_timestamp "")
-        foreach(_candidate_gui_dir IN LISTS _candidate_gui_dirs)
-            set(_candidate_gui_exe "${_candidate_gui_dir}/sunshine-gui.exe")
-            set(_candidate_stylus_plugin "${_candidate_gui_dir}/alkaidlab-plugin-stylus.dll")
-            if(EXISTS "${_candidate_gui_exe}" AND EXISTS "${_candidate_stylus_plugin}")
-                file(SIZE "${_candidate_gui_exe}" _candidate_gui_size)
-                file(SIZE "${_candidate_stylus_plugin}" _candidate_stylus_plugin_size)
-                if(_candidate_gui_size GREATER 0 AND _candidate_stylus_plugin_size GREATER 0)
-                    file(TIMESTAMP "${_candidate_gui_exe}" _candidate_gui_timestamp "%Y%m%d%H%M%S" UTC)
-                    if(NOT _local_gui_dir OR _candidate_gui_timestamp STRGREATER _local_gui_timestamp)
-                        set(_local_gui_dir "${_candidate_gui_dir}")
-                        set(_local_gui_timestamp "${_candidate_gui_timestamp}")
-                    endif()
-                endif()
-            endif()
-        endforeach()
-    endif()
-
     if(NOT SUNSHINE_PACKAGE_GUI_AGENT)
         message(STATUS "Full desktop Panel packaging disabled; Core tray is self-contained")
-    elseif(_local_gui_dir)
-        set(GUI_DIR "${_local_gui_dir}")
-        set(GUI_DIR "${_local_gui_dir}" CACHE PATH "GUI binary directory" FORCE)
-        message(STATUS "Using local Sunshine GUI binary at ${GUI_DIR}")
     else()
-        include(${CMAKE_MODULE_PATH}/packaging/FetchGUI.cmake)
+        include(${CMAKE_MODULE_PATH}/packaging/ValidatePairedGUI.cmake)
     endif()
 
     if(SUNSHINE_PACKAGE_GUI_AGENT AND EXISTS "${GUI_DIR}/sunshine-gui.exe" AND

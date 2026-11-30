@@ -10,7 +10,7 @@
     <MPinHost ref="pinHost" storage-key="web-home" :locale="String(uiLocale)">
     <MAnnouncementPopup v-if="!hideList" :item="announcements.popup.value" :locale="String(uiLocale)" @shown="announcements.markShown" @acknowledge="announcements.acknowledge" @hide="announcements.hide" @open-url="(u) => openExternalUrl(u).catch(() => {})" />
     <MCoachMarks v-if="!hideList" :locale="String(uiLocale)" storage-key="foundation.coach.web" guide-key="foundation.guide.web" />
-    <MCaption v-if="!hideList" bem="web-caption" more :more-label="captionTexts(String(uiLocale)).more" @more="moreOpen = true"><template v-if="backButton" #back><MCaptionBack :page="backPage" :locale="String(uiLocale)" @back="jumps.back()" /></template><template #version><MCaptionVersion :version="shellVersion" :build="buildInfo" :os="osName()" :locale="String(uiLocale)" :update="notice.version" @copied="onVersionCopied" @open-update="nav.go('about')" /></template><template #brand><MBrand class="web-caption__brand" :size="20" /></template><template #announcements><MStatusBell :locale="String(uiLocale)" /><MFeedbackButton :locale="String(uiLocale)" /><MAnnouncementButton :unread="announcements.unread.value" :locale="String(uiLocale)" @open="nav.go('announcements')" /></template><template #search><div class="web-caption__search"><MUnifiedSearch :search="uni" :texts="searchT" :compact="compactSearch || caption.tight.value" :height="38" /></div></template><template v-if="compactSearch" #account><ShellUtils placement="bar" /></template><template #connect><button type="button" class="m-caption-connect" :aria-label="connectT.title" :data-tip="connectT.title" @click="connect.show('pair')"><MIcon name="person_add" /><span>{{ connectT.title }}</span></button></template></MCaption>
+    <MCaption v-if="!hideList" bem="web-caption" more :more-label="captionTexts(String(uiLocale)).more" @more="moreOpen = true"><template v-if="backButton" #back><MCaptionBack :page="backPage" :locale="String(uiLocale)" @back="jumps.back()" /></template><template #version><MCaptionVersion :version="shellVersion" :build="buildInfo" :os="osName()" :locale="String(uiLocale)" @copied="onVersionCopied" /></template><template #brand><MBrand class="web-caption__brand" :size="20" /></template><template #announcements><MStatusBell :locale="String(uiLocale)" /><MFeedbackButton :locale="String(uiLocale)" /><MAnnouncementButton :unread="announcements.unread.value" :aria-label="announcementTexts(String(uiLocale)).button" :locale="String(uiLocale)" @open="nav.go('announcements')" /></template><template #search><div class="web-caption__search"><MUnifiedSearch :search="uni" :texts="searchT" :compact="compactSearch || caption.tight.value" :height="38" /></div></template><template v-if="compactSearch" #account><ShellUtils placement="bar" /></template><template #connect><button type="button" class="m-caption-connect" :aria-label="connectT.title" :data-tip="connectT.title" @click="connect.show('pair')"><MIcon name="person_add" /><span>{{ connectT.title }}</span></button></template></MCaption>
     <MScene v-if="!hideList" :nav="nav" :caption-height="48" :jumps="jumps" :chip="backChip" :rail-items="railItems" :texts="sceneTexts" :bar-items="barItems" :bar-current="barCurrent" :overlay="hostUnusable" :status="hostUnusable" storage-key="foundation-ui.web.list" @rail="onRail">
       <template #back-chip><MBackChip :page="backPage" :locale="String(uiLocale)" @back="jumps.back()" /></template>
       <template #rail-foot><ShellUtils placement="rail" /></template>
@@ -33,7 +33,7 @@
     <template v-else><div v-show="!hostUnusable" :inert="hostUnusable ? '' : undefined"><component :is="VIEWS[nav.current.value || 'home']" /></div><MHostOffline v-if="hostUnusable" :state="hostConn.state" :locale="String(uiLocale)" @retry="hostConn.retry" /></template>
     <!-- 更多 of the caption bar: what the bar has no room for at this width (its tier, MCaption), in the order it has there -->
     <MSheet v-model="moreOpen" :title="captionTexts(String(uiLocale)).more" side="end" :close-label="$t('_common.close')">
-      <div v-if="caption.tier.value >= 1 && shellVersion" class="m-more-version"><MCaptionVersion :version="shellVersion" :build="buildInfo" :os="osName()" :locale="String(uiLocale)" :update="notice.version" @copied="onVersionCopied" @open-update="moreGo(() => nav.go('about'))" /></div>
+      <div v-if="caption.tier.value >= 1 && shellVersion" class="m-more-version"><MCaptionVersion :version="shellVersion" :build="buildInfo" :os="osName()" :locale="String(uiLocale)" @copied="onVersionCopied" /></div>
       <MGroup>
         <MItem v-if="caption.tier.value >= 5" action icon="person_add" :title="connectT.title" @click="moreGo(() => connect.show('pair'))" />
         <MItem v-if="caption.tier.value >= 4" action icon="notifications" :title="announcementTexts(String(uiLocale)).button" @click="moreGo(() => nav.go('announcements'))" />
@@ -74,7 +74,6 @@ import { useI18n } from 'vue-i18n'
 import QRCode from 'qrcode'
 import { trackEvents, setTelemetryContext } from '../config/telemetry.js'
 import { answerRedactRequests, announcementTexts, feedbackTexts, isCompactNav, MSheet, MFeedbackButton, openFeedbackHere, homeTexts, MContextProvider, useTelemetryConsent, MErrorHost, installErrorHandlers, setErrorContext, startAutoReport, MPageLoading, useNotify, useSystemNotices, useFeedbackReplies, MStatusBell, MPage, MGroup, MItem, MSection, MIcon, MBrand, MCaption, MCaptionVersion, MCaptionBack, MBackChip, useCaptionRoom, createJumpHistory, useBackVariant, showsButton, showsChip, captionTexts, MCoachMarks, MPairPrompt, MPinHost, pinSpecForPage, pinTexts, pinToHome, isPinnedOnHome, createPairingPending, MSnackbar, connectTexts, useConnectDialog, MUnifiedSearch, useUnifiedSearch, requestPageFilter, searchTexts, actionDocs, settingDocs, clientDocs, appDocs, tileDocs, addTileToHome, MHostOffline, useHostConnection, MButton, MContextMenu, MNavList, MScene, resetTexts, aboutTexts, latencyClockTexts, statusTexts, networkOverviewTexts, doctorTexts, testToolTexts, createNav, useAnnouncements, MAnnouncementButton, MAnnouncementPopup, ackedAt, useAppearance, useSettingsList, useErrors, useDeveloperMode, DevReportHost, registerDevReport } from 'foundation-ui/vue'
-import { afterCheck, afterOpened, noticeView, readNotice, writeNotice } from 'foundation-ui/update'
 import { SEARCH_INDEX } from '../config/settingsData/index.js'
 import { categoryOfRow, labelOf, parseSettingsHash, rowIdOf, settingsHash } from 'foundation-ui/settings/index.js'
 import { canOpenBigScreen, openBigScreenOnHost } from '../composables/openBigScreen.js'
@@ -88,7 +87,6 @@ import { useLogout } from '../composables/useLogout.js'
 import { fetchLogTail } from '../composables/useLogs.js'
 import { useAudioDevices } from '../composables/useAudioDevices.js'
 import { useShellLive } from '../composables/useShellLive.js'
-import { useUpdateStatus } from '../composables/useUpdateStatus.js'
 import { useComponentStatus } from '../composables/useComponentStatus.js'
 import { SPONSORS } from '../config/sponsors.js'
 import { openExternalUrl } from '../utils/helpers.js'
@@ -423,33 +421,20 @@ onMounted(async () => { try { shellVersion.value = (await hostData.refresh('conf
 const announcements = useAnnouncements({ locale: uiLocale, version: shellVersion })
 provide('announcementsRefresh', () => announcements.refresh(true))
 const announcementsUnread = announcements.unread
-// the update check of the about page runs quietly once; a dot on the help rail says there is something to install
-const update = useUpdateStatus()
-// the version in the caption bar and the notice of a waiting update: the one quiet check of this page (useUpdateStatus) is the only source, nothing is asked again here
 const buildInfo = ref(null)
 onMounted(async () => { try { const v = await apiJson('/api/version'); buildInfo.value = v && typeof v === 'object' && v.commit ? v : null } catch { buildInfo.value = null } })
-const noticeState = ref(readNotice(localStorage))
-const remember = (next) => { noticeState.value = next; writeNotice(localStorage, next) }
-watch([() => update.state.value, () => update.nextVersion.value], ([state, next]) => {
-  if (state === 'available' && next) remember(afterCheck(noticeState.value, { version: next }, { installed: shellVersion.value }))
-  else if (state === 'latest') remember(afterCheck(noticeState.value, { is_latest: true }))
-}, { immediate: true })
-const notice = computed(() => (shellVersion.value ? noticeView(noticeState.value, { installed: shellVersion.value }) : { waiting: false, version: '', dot: false }))
-// 软件更新 is in 关于: opening it puts the dot out for the version that waits; a newer one brings it back
-watch([() => nav.current.value, () => notice.value.version], ([page]) => { if (page === 'about' && noticeState.value.available) remember(afterOpened(noticeState.value)) }, { immediate: true })
 const onVersionCopied = (text) => useNotify().snack(text ? captionTexts(String(uiLocale.value)).copiedNote : captionTexts(String(uiLocale.value)).copyFailed)
 // the component status of the host: the page, and the cards the home catalogue offers, read this one controller
-const componentStatus = useComponentStatus({ locale: uiLocale, openPage: () => jumpNav.go('components'), openAbout: () => jumpNav.go('about') })
+const componentStatus = useComponentStatus({ locale: uiLocale, openPage: () => jumpNav.go('components') })
 // what is wrong with the host or the app right now goes to the status button of the caption bar
 useSystemNotices({
   status: componentStatus,
   locale: uiLocale,
-  go: { components: () => jumpNav.go('components'), microphone: () => jumpNav.go('microphone'), vdd: () => jumpNav.go('vdd'), update: () => jumpNav.go('about') },
-  update: () => ({ state: update.available.value ? 'available' : '', next: '' }),
+  go: { components: () => jumpNav.go('components'), microphone: () => jumpNav.go('microphone'), vdd: () => jumpNav.go('vdd') },
 })
 // the developers' answers to the feedback this page sent go to the same status button (the sheet of an answer is drawn by DevReportHost); a frame embedded in the Panel leaves it to the Panel
 if (!embedded) useFeedbackReplies({ locale: uiLocale })
-const railItems = computed(() => RAIL.map((r) => ({ ...r, label: r.id === 'online-mode' ? kanadeOnlineTexts(String(uiLocale.value)).sidebar.label : t(r.label), ...(r.id === 'overview' && announcementsUnread.value ? { badge: announcementsUnread.value } : {}), ...(r.id === 'help' && notice.value.dot ? { badge: 'dot' } : {}) })))
+const railItems = computed(() => RAIL.map((r) => ({ ...r, label: r.id === 'online-mode' ? kanadeOnlineTexts(String(uiLocale.value)).sidebar.label : t(r.label), ...(r.id === 'overview' && announcementsUnread.value ? { badge: announcementsUnread.value } : {}) })))
 // the bottom bar: four destinations with their full labels, the four settings categories behind one
 const BAR_GROUP = { overview: 'overview', stream: 'stream', 'online-mode': 'online-mode', config: 'settings-hub', input: 'settings-hub', audio: 'settings-hub', display: 'settings-hub', system: 'settings-hub', help: 'help' }
 const barItems = computed(() => {
@@ -474,7 +459,7 @@ const listGroups = (rail) => (rail === 'config'
   : railRows(rail))
 // the rows of a rail; a page marked `apart` (the 高级 of 显示与视频) is a group of its own at the end of the list
 const railRows = (rail) => {
-  const rows = Object.entries(PAGES).filter(([, p]) => p.rail === rail && !p.hub).filter(onThisHost).map(([id, p]) => ({ id, apart: !!p.apart, icon: p.icon, tone: p.tone, label: pageLabel(p), text: id === 'about' && update.available.value ? aboutTexts(uiLocale.value).available : pageLine(id, p) }))
+  const rows = Object.entries(PAGES).filter(([, p]) => p.rail === rail && !p.hub).filter(onThisHost).map(([id, p]) => ({ id, apart: !!p.apart, icon: p.icon, tone: p.tone, label: pageLabel(p), text: pageLine(id, p) }))
   const apart = rows.filter((r) => r.apart)
   return apart.length ? [{ id: rail, items: rows.filter((r) => !r.apart) }, { id: `${rail}-apart`, items: apart }] : [{ id: rail, items: rows }]
 }
@@ -630,7 +615,6 @@ onMounted(async () => {
   live.start()
   // the appearance of the window (薇薇's wallpaper by default, or the person's choice) is applied once, with the shell
   void useAppearance().init()
-  setTimeout(() => update.ensure(), 1500)
   componentStatus.start(60000)
   nav.widen()
   nav.attach()

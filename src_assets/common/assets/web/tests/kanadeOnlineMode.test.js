@@ -37,6 +37,8 @@ test('host actions use the native same-origin contract and status is verified ag
   }
   const host = await readKanadeHost(origin, get)
   assert.deepEqual(host, { phase: 'authorizing', enabled: true, signedIn: false, userCode: 'ABCD-1234', grantExpiresAt: 2000000000, deviceCode: '', pending: [] })
+  assert.equal((await readKanadeHost(origin, async () => ({ ...snapshot, phase: 'offline', device_code: '001234' }))).deviceCode, '')
+  assert.equal((await readKanadeHost(origin, async () => ({ ...snapshot, phase: 'online', device_code: '001234' }))).deviceCode, '001234')
   assert.equal(kanadeAuthorizationUrl(origin, host, 0), `${origin}/authorize?code=ABCD-1234`)
   assert.equal(kanadeAuthorizationUrl('http://192.168.1.3:51020', host, 0), 'http://192.168.1.3:51020/authorize?code=ABCD-1234')
   assert.equal(kanadeAuthorizationUrl(origin, host, 2000000000000), '')

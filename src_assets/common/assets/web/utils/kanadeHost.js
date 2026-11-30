@@ -19,7 +19,7 @@ export async function readKanadeHost(saved, request = apiJson) {
     const text = (value) => typeof value === 'string' ? value : ''
     return { phase: data.phase, enabled: data.enabled, signedIn: data.signed_in === true,
       userCode: data.phase === 'authorizing' && validCode(data.user_code) ? data.user_code : '',
-      grantExpiresAt: data.grant_expires_at, deviceCode: ['offline', 'online'].includes(data.phase) ? text(data.device_code) : '',
+      grantExpiresAt: data.grant_expires_at, deviceCode: data.phase === 'online' ? text(data.device_code) : '',
       pending: Array.isArray(data.pending) ? data.pending.filter((item) => typeof item?.id === 'string' && item.id && typeof item.label === 'string').map(({ id, label }) => ({ id, label })) : [] }
   } catch (error) {
     return { phase: [404, 405].includes(error?.status) || error?.data?.error === 'unsupported' ? 'unsupported' : 'error' }

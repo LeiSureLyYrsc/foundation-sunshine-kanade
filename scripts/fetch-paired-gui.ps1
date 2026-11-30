@@ -158,9 +158,11 @@ gh run download $RunId --repo $repository --name $artifactName --dir $download
 if ($LASTEXITCODE -ne 0) { throw "Unable to download Panel artifact; diagnostic files: $download" }
 $archive = Join-Path $download "$artifactName.zip"
 Expand-Archive -LiteralPath $archive -DestinationPath $Destination
+$fileHashes = [ordered]@{}
 foreach ($name in @('sunshine-gui.exe', 'alkaidlab-plugin-stylus.dll')) {
     $file = Get-Item -LiteralPath (Join-Path $Destination $name)
     if ($file.PSIsContainer -or $file.Length -eq 0) { throw "Invalid required GUI file: $name" }
+    $fileHashes[$name] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 [ordered]@{
     repository = $repository
@@ -169,6 +171,7 @@ foreach ($name in @('sunshine-gui.exe', 'alkaidlab-plugin-stylus.dll')) {
     commit = $expectedCommit
     artifact_id = $artifact.id
     bundle_sha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    files = $fileHashes
     package_lock_blob = $expectedLockBlob
     package_lock_sha256 = $lockSha256
     foundation_ui_url = $expectedUiUrl
