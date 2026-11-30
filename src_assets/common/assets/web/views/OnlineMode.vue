@@ -29,11 +29,11 @@
           />
         </MGroup>
         <div class="kanade-settings__actions">
-          <MButton icon="save" :loading="saving" :disabled="!canSave" @click="saveSettings">
+          <MButton icon="save" :loading="saving" :disabled="!canSave" @click="requestSave">
             {{ saving ? T.settings.saving : T.settings.save }}
           </MButton>
           <a
-            v-if="accountLoginUrl"
+            v-if="accountLoginUrl && !httpAccount"
             class="kanade-settings__login"
             :href="accountLoginUrl"
             target="_blank"
@@ -42,6 +42,7 @@
             <MIcon name="open_in_new" />
             <span>{{ T.settings.login }}</span>
           </a>
+          <MButton v-else-if="httpAccount" variant="tonal" icon="open_in_new" @click="askHttp(httpAccount)">{{ T.settings.httpOpen }}</MButton>
           <span v-else class="kanade-settings__no-login">{{ T.settings.noLogin }}</span>
         </div>
         <MFooter v-if="accountLoginUrl">{{ T.settings.accountHint }}</MFooter>
@@ -63,6 +64,15 @@
         <KanadeOnlinePanel :state="state" :busy="busy" :locale="String(locale)" @action="onAction" />
       </MSection>
     </MPage>
+    <dialog ref="warning" class="kanade-warning" aria-labelledby="kanade-warning-title" aria-describedby="kanade-warning-description kanade-warning-target" @close="decision = null">
+      <h2 id="kanade-warning-title">{{ T.settings.httpTitle }}</h2>
+      <p id="kanade-warning-description">{{ T.settings.httpRisk }}</p>
+      <p id="kanade-warning-target"><strong><bdi>{{ decision?.destination }}</bdi></strong></p>
+      <div class="kanade-settings__actions">
+        <button type="button" autofocus @click="finishHttp(false)">{{ $t('_common.cancel') }}</button>
+        <MButton variant="tonal" @click="finishHttp(true)">{{ decision?.action === 'open' ? T.settings.continueOpen : T.settings.continueSave }}</MButton>
+      </div>
+    </dialog>
   </div>
 </template>
 
@@ -73,7 +83,7 @@ import { MBanner, MButton, MChip, MFieldItem, MFooter, MGroup, MIcon, MItem, MPa
 import KanadeOnlinePanel from '../components/kanade/KanadeOnlinePanel.vue'
 import { KANADE_ONLINE_MAX_AGE_MS, KANADE_ONLINE_REFRESH_MS, expireKanadeOnlineState, kanadeOnlineTexts, readKanadeOnlineState } from '../utils/kanadeOnlineMode.js'
 import { apiJson } from '../utils/apiFetch.js'
-import { isKanadeServiceOrigin, normalizeKanadeServiceOrigin, kanadeAccountLoginUrl, kanadeSettingsFromConfig, saveKanadeSettings } from '../utils/kanadeConfig.js'
+import { consumeHttpDecision, httpDestination, isKanadeServiceOrigin, normalizeKanadeServiceOrigin, kanadeAccountLoginUrl, kanadeSettingsFromConfig, saveKanadeSettings } from '../utils/kanadeConfig.js'
 
 // The page deliberately keeps local Core configuration, the independently
 // observed host status, and account sign-in as separate concerns. The external
@@ -111,6 +121,29 @@ const normalizedDraftUrl = computed(() => normalizeKanadeServiceOrigin(draftServ
 const urlError = computed(() => invalidUrl.value ? T.value.settings.invalidUrl : draftEnabled.value && !draftServiceUrl.value ? T.value.settings.urlRequired : '')
 const canSave = computed(() => !loadingSettings.value && !loadError.value && !saving.value && !invalidUrl.value && !(draftEnabled.value && !draftServiceUrl.value))
 const accountLoginUrl = computed(() => kanadeAccountLoginUrl(savedServiceUrl.value))
+const httpAccount = computed(() => httpDestination('open', null, savedServiceUrl.value))
+const warning = ref(null)
+const decision = ref(null)
+function askHttp(target) {
+  decision.value = target
+  warning.value.showModal()
+}
+function requestSave() {
+  if (!canSave.value) return
+  const target = httpDestination('save', draftServiceUrl.value, null)
+  if (target) askHttp(target)
+  else void saveSettings()
+}
+function finishHttp(proceed) {
+  const result = consumeHttpDecision(decision.value, proceed, draftServiceUrl.value, savedServiceUrl.value)
+  decision.value = null
+  warning.value.close()
+  if (result?.action === 'save') void saveSettings(result.origin)
+  if (result?.action === 'open') window.open(result.destination, '_blank', 'noopener,noreferrer')
+}
+watch([draftServiceUrl, draftEnabled, savedServiceUrl], () => {
+  if (warning.value?.open) finishHttp(false)
+}, { flush: 'sync' })
 
 async function loadSettings() {
   loadingSettings.value = true
@@ -129,20 +162,20 @@ async function loadSettings() {
   }
 }
 
-async function saveSettings() {
+async function saveSettings(confirmedHttpOrigin) {
   if (!canSave.value) return
   saving.value = true
   saved.value = false
   saveError.value = ''
   try {
-    const settings = await saveKanadeSettings({ enabled: draftEnabled.value, serviceUrl: normalizedDraftUrl.value })
+    const settings = await saveKanadeSettings({ enabled: draftEnabled.value, serviceUrl: normalizedDraftUrl.value, confirmedHttpOrigin })
     savedEnabled.value = settings.enabled
     savedServiceUrl.value = settings.serviceUrl
     saved.value = true
   } catch (error) {
     saveError.value = error?.code === 'kanade_config_unsupported'
       ? T.value.settings.unsupported
-      : error instanceof TypeError && /valid HTTPS service origin/.test(error.message)
+      : error instanceof TypeError && /valid service origin/.test(error.message)
         ? T.value.settings.invalidUrl
         : error instanceof TypeError && /before enabling/.test(error.message)
           ? T.value.settings.urlRequired
@@ -204,6 +237,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.kanade-warning { max-inline-size: min(28rem, 88vw); box-sizing: border-box; border: 1px solid currentColor; border-radius: 16px; padding: 1.5rem; color: CanvasText; background: Canvas; overflow-wrap: anywhere; }
+.kanade-warning::backdrop { background: rgb(0 0 0 / 55%); }
+.kanade-warning button[autofocus] { padding: .6em 1em; border-radius: 100vw; font: inherit; cursor: pointer; }
 .kanade-setup-command { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px 16px; border-inline-start: 3px solid currentColor; }
 .kanade-settings__intro {
   max-width: 68ch;

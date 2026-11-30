@@ -11,6 +11,7 @@ import {
 } from '../utils/kanadeOnlineMode.js'
 import {
   isKanadeServiceOrigin,
+  httpDestination, consumeHttpDecision,
   normalizeKanadeServiceOrigin,
   kanadeAccountLoginUrl,
   kanadeSettingsFromConfig,
@@ -133,7 +134,7 @@ test('service address accepts only a canonical HTTPS origin and account link com
     assert.notEqual(normalizeKanadeServiceOrigin(valid), null, valid)
   }
   for (const invalid of [
-    'http://kanade.example', ' https://kanade.example', 'https://kanade.example ',
+    'kanade.example', 'HTTP://kanade.example', ' https://kanade.example', 'https://kanade.example ',
     'https://kanade.example/', 'https://kanade.example/account', 'https://user:pass@kanade.example',
     'https://kanade.example?next=x', 'https://kanade.example#account', 'https://kanade.example%2f.evil',
     'https://kanade.example.', 'https://KANade.example.', 'HTTPS://kanade.example',
@@ -177,7 +178,7 @@ test('Kanade settings save uses the targeted route with exactly both fields and 
   assert.deepEqual(normalizedCalls[0][1].body, { kanade_enabled: true, kanade_service_url: 'https://kanade.example:443' })
 
   await assert.rejects(saveKanadeSettings({ enabled: true, serviceUrl: '' }, request), /before enabling/)
-  await assert.rejects(saveKanadeSettings({ enabled: false, serviceUrl: 'https://kanade.example/' }, request), /valid HTTPS service origin/)
+  await assert.rejects(saveKanadeSettings({ enabled: false, serviceUrl: 'https://kanade.example/' }, request), /valid service origin/)
   await assert.rejects(saveKanadeSettings({ enabled: false, serviceUrl: '' }, async () => ({ status: 'true' })), /could not be saved/)
   await assert.rejects(saveKanadeSettings({ enabled: false, serviceUrl: '' }, async () => new Response('{}', { status: 200 })), /could not be saved/)
   await assert.rejects(saveKanadeSettings({ enabled: false, serviceUrl: '' }, async () => new Response('{}', { status: 404 })), {
@@ -205,6 +206,28 @@ test('Kanade settings save uses the targeted route with exactly both fields and 
   assert.deepEqual(kanadeSettingsFromConfig(await roundTripRequest('/api/config')), {
     enabled: true, serviceUrl: 'https://kanade.example',
   })
+})
+
+test('HTTP decisions bind one operation to the exact draft or saved destination', async () => {
+  const draft = 'http://100.91.3.95:51020', saved = 'http://other.test:80'
+  const save = httpDestination('save', draft, saved), open = httpDestination('open', draft, saved)
+  assert.equal(save.destination, draft)
+  assert.equal(open.destination, `${saved}/account`)
+  assert.equal(consumeHttpDecision(save, false, draft, saved), null)
+  assert.equal(consumeHttpDecision(open, false, draft, saved), null)
+  assert.equal(consumeHttpDecision(save, true, `${draft}1`, saved), null)
+  assert.equal(consumeHttpDecision(open, true, draft, 'http://other.test:81'), null)
+  assert.deepEqual(consumeHttpDecision(open, true, draft, saved), open)
+  assert.equal(httpDestination('open', draft, ''), null)
+  assert.equal(httpDestination('save', 'https://other.test', saved), null)
+  const requests = [], send = async (...args) => { requests.push(args); return { status: true } }
+  for (const confirmedHttpOrigin of [undefined, saved]) {
+    await assert.rejects(saveKanadeSettings({ enabled: true, serviceUrl: draft, confirmedHttpOrigin }, send), /Confirm/)
+  }
+  assert.equal(requests.length, 0)
+  await saveKanadeSettings({ enabled: true, serviceUrl: draft, confirmedHttpOrigin: consumeHttpDecision(save, true, draft, saved).origin }, send)
+  assert.deepEqual(requests, [['/api/config/kanade', { method: 'POST', body: { kanade_enabled: true, kanade_service_url: draft } }]])
+  for (const bad of ['http://x/y', 'http://x?token=a', 'http://user@x', 'http://127.1', 'http://x:0']) assert.equal(normalizeKanadeServiceOrigin(bad), null)
 })
 
 test('the real apiJson transport receives the exact payload and requires HTTP success plus status:true', async () => {

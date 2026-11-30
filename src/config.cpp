@@ -868,8 +868,9 @@ namespace config {
     if (value.empty() || value.size() > 2048 || std::any_of(value.begin(), value.end(), [](unsigned char ch) {
           return ch <= 0x20 || ch == 0x7f;
         })) return false;
-    if (value.size() < 8 || value.substr(0, 8) != "https://") return false;
-    const auto authority = value.substr(8);
+    // The external service scheme is explicit; never infer it or retry over HTTP.
+    if (!value.starts_with("https://") && !value.starts_with("http://")) return false;
+    const auto authority = value.substr(value.find("://") + 3);
     if (authority.empty() || authority.find_first_of("/?#@%") != std::string_view::npos) return false;
     if (std::any_of(authority.begin(), authority.end(), [](unsigned char ch) { return ch > 0x7e; })) return false;
     if (authority.find('\\') != std::string_view::npos) return false;
@@ -2098,7 +2099,7 @@ namespace config {
     bool_f(vars, "kanade_enabled", kanade_enabled);
     string_f(vars, "kanade_service_url", kanade_service_url);
     if (!kanade_service_url.empty() && !is_valid_kanade_service_url(kanade_service_url)) {
-      BOOST_LOG(warning) << "Ignoring invalid kanade_service_url: expected an HTTPS origin without credentials or path"sv;
+      BOOST_LOG(warning) << "Ignoring invalid kanade_service_url: expected an explicit HTTP or HTTPS origin without credentials, path, query or fragment"sv;
       kanade_service_url.clear();
       kanade_enabled = false;
     }

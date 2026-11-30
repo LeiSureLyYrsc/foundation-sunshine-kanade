@@ -9,8 +9,9 @@ const AUTHORITY = /^(?<host>\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::(?<port>[0-9]+))?$/i
 export function normalizeKanadeServiceOrigin(value) {
   if (typeof value !== 'string' || value !== value.trim() || value.includes('%') || value.includes('\\') || /[\s?#@]/.test(value)) return null
   if (value === '') return ''
-  if (!value.startsWith('https://')) return null
-  const match = AUTHORITY.exec(value.slice('https://'.length))
+  const scheme = value.startsWith('https://') ? 'https:' : value.startsWith('http://') ? 'http:' : null
+  if (!scheme) return null
+  const match = AUTHORITY.exec(value.slice(scheme.length + 2))
   if (!match) return null
 
   const { host, port } = match.groups
@@ -41,11 +42,11 @@ export function normalizeKanadeServiceOrigin(value) {
   }
 
   try {
-    const normalized = `https://${normalizedHost}${port === undefined ? '' : `:${port}`}`
+    const normalized = `${scheme}//${normalizedHost}${port === undefined ? '' : `:${port}`}`
     const parsed = new URL(normalized)
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) return null
+    if (parsed.protocol !== scheme || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) return null
     if (normalizedHost.startsWith('[') ? !parsed.hostname.startsWith('[') : parsed.hostname !== normalizedHost) return null
-    const effectivePort = parsed.port ? Number(parsed.port) : 443
+    const effectivePort = parsed.port ? Number(parsed.port) : scheme === 'https:' ? 443 : 80
     if (port !== undefined && effectivePort !== Number(port)) return null
     return normalized
   } catch {
@@ -55,6 +56,18 @@ export function normalizeKanadeServiceOrigin(value) {
 
 /** Validate an origin; empty is valid only as the disabled/unconfigured value. */
 export const isKanadeServiceOrigin = (value) => normalizeKanadeServiceOrigin(value) !== null
+
+// A confirmation applies to one operation and destination only. No stored exception or fallback.
+export function httpDestination(action, draft, saved) {
+  const origin = normalizeKanadeServiceOrigin(action === 'save' ? draft : action === 'open' ? saved : null)
+  return origin?.startsWith('http://') ? { action, origin, destination: action === 'open' ? `${origin}/account` : origin } : null
+}
+
+export function consumeHttpDecision(decision, proceed, draft, saved) {
+  if (!proceed || !decision) return null
+  const current = httpDestination(decision.action, draft, saved)
+  return current && current.destination === decision.destination ? current : null
+}
 
 /** Build the account login path from the persisted address only. */
 export function kanadeAccountLoginUrl(savedOrigin) {
@@ -77,10 +90,11 @@ export function kanadeSettingsFromConfig(config) {
  * the two supported values, which avoids a full-config read/modify/write race.
  * Keep this boundary isolated so the transport contract can change in one place.
  */
-export async function saveKanadeSettings({ enabled, serviceUrl }, request = apiJson) {
+export async function saveKanadeSettings({ enabled, serviceUrl, confirmedHttpOrigin }, request = apiJson) {
   if (typeof enabled !== 'boolean') throw new TypeError('Online mode must be enabled or disabled.')
   const normalizedServiceUrl = normalizeKanadeServiceOrigin(serviceUrl)
-  if (normalizedServiceUrl === null) throw new TypeError('Enter a valid HTTPS service origin without a path.')
+  if (normalizedServiceUrl === null) throw new TypeError('Enter a valid service origin without a path.')
+  if (normalizedServiceUrl.startsWith('http://') && normalizedServiceUrl !== confirmedHttpOrigin) throw new TypeError('Confirm the HTTP destination first.')
   if (enabled && !normalizedServiceUrl) throw new TypeError('Enter the Kanade service address before enabling online mode.')
 
   let result

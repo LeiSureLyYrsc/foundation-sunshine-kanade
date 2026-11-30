@@ -299,6 +299,15 @@ TEST_F(ConfigHttpRoutes, KanadeConfigRouteRequiresAuthValidPairAndPreservesSenti
   const auto settings = nlohmann::json::parse(response->content.string());
   EXPECT_EQ(settings.at("kanade_enabled"), "true");
   EXPECT_EQ(settings.at("kanade_service_url"), "https://kanade.example:8443");
+
+  // Only the configured external origin is HTTP; the admin client still uses HTTPS.
+  response = client->request("POST", "/api/config/kanade",
+    R"({"kanade_enabled":true,"kanade_service_url":"http://100.91.3.95:51020"})",
+    { { "Content-Type", "application/json" }, { "Authorization", authorization() } });
+  ASSERT_EQ(response->status_code, "200 OK");
+  response = client->request("GET", "/api/config", "", { { "Authorization", authorization() } });
+  ASSERT_EQ(response->status_code, "200 OK");
+  EXPECT_EQ(nlohmann::json::parse(response->content.string()).at("kanade_service_url"), "http://100.91.3.95:51020");
 }
 
 TEST_F(ConfigHttpRoutes, KanadeConfigRouteReportsPersistenceFailure) {

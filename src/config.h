@@ -347,7 +347,7 @@ namespace config {
   bool
   update_config(const std::map<std::string, std::string> &updates);
 
-  /** True only for an HTTPS origin with no credentials, path, query or fragment. */
+  /** Validate an explicit HTTP or HTTPS external service origin with no credentials, path, query or fragment. */
   bool
   is_valid_kanade_service_url(std::string_view value);
 

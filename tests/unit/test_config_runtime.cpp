@@ -87,10 +87,12 @@ namespace {
   };
 }  // namespace
 
-TEST(ConfigRuntime, KanadeServiceUrlAcceptsOnlyHttpsOrigins) {
+TEST(ConfigRuntime, KanadeServiceUrlAcceptsExplicitHttpAndHttpsOrigins) {
   for (const auto *valid : {
          "https://kanade.example",
          "https://kanade.example:8443",
+         "http://100.91.3.95:51020",
+         "http://kanade.example",
          "https://Example.COM:443",
          "https://127.0.0.1",
          "https://[2001:db8::1]:443",
@@ -99,7 +101,10 @@ TEST(ConfigRuntime, KanadeServiceUrlAcceptsOnlyHttpsOrigins) {
   }
   for (const auto *invalid : {
          "",
-         "http://kanade.example",
+         "100.91.3.95:51020",
+         "HTTP://100.91.3.95:51020",
+         "http://user@100.91.3.95:51020",
+         "http://100.91.3.95:51020/",
          "HTTPS://kanade.example",
          "https://user@kanade.example",
          "https://user:password@kanade.example",
@@ -125,6 +130,20 @@ TEST(ConfigRuntime, KanadeServiceUrlAcceptsOnlyHttpsOrigins) {
   constexpr char embedded_nul_url[] = "https://kanade.example\0.evil";
   EXPECT_FALSE(config::is_valid_kanade_service_url(std::string_view { embedded_nul_url, sizeof(embedded_nul_url) - 1 }));
 }
+
+#if defined(_WIN32) || defined(__linux__)
+TEST(ConfigRuntime, ExplicitKanadeHttpOriginSurvivesSaveAndStartupParsing) {
+  temporary_clients_config_t temporary_config;
+  constexpr auto origin = "http://100.91.3.95:51020";
+  ASSERT_TRUE(config::save_kanade_config(true, origin));
+  EXPECT_EQ(config::parse_config(temporary_config.read()).at("kanade_service_url"), origin);
+  config::nvhttp.kanade_service_url.clear();
+  config::nvhttp.kanade_enabled = false;
+  ASSERT_EQ(temporary_config.parse({ config::sunshine.config_file }), 0);
+  EXPECT_EQ(config::get_kanade_config().service_url, origin);
+  EXPECT_TRUE(config::get_kanade_config().enabled);
+}
+#endif
 
 TEST(ConfigRuntime, KanadeSaveRejectsAmbiguousMultilineQuoteEvenWithAValidList) {
   temporary_clients_config_t temporary_config;

@@ -302,7 +302,7 @@ namespace confighttp::configuration {
       if ((!service_url.empty() && !config::is_valid_kanade_service_url(service_url)) || (enabled && service_url.empty())) {
         write_json(std::move(response), web::StatusCode::bad_request, {
           { "status", false },
-          { "error", "kanade_service_url must be an HTTPS origin without credentials, path, query or fragment; it is required when enabled" },
+          { "error", "kanade_service_url must be an explicit HTTP or HTTPS origin without credentials, path, query or fragment; it is required when enabled" },
         });
         return;
       }
