@@ -73,13 +73,29 @@ class NativeCoreTray(unittest.TestCase):
         self.assertIn('service_mode ? 0 : MF_GRAYED', TRAY)
         self.assertIn('if (!service_mode) return ERROR_SERVICE_DOES_NOT_EXIST', TRAY)
 
-    def test_stop_is_confirmed_checked_and_separate_from_quit(self):
+    def test_portable_uses_the_compiled_in_tray_and_connector_cleanup(self):
+        cmake = (ROOT / 'cmake/compile_definitions/windows.cmake').read_text(encoding='utf-8')
+        mode = cmake.split('elseif(SUNSHINE_ENABLE_TRAY AND NOT SUNSHINE_ENABLE_GUI_AGENT)', 1)[1].split('elseif(', 1)[0]
+        self.assertIn('set(SUNSHINE_TRAY 1)', mode)
+        self.assertIn('set(SUNSHINE_GUI_TRAY 0)', mode)
+        self.assertRegex(cmake, r'if\(SUNSHINE_TRAY\)\s+list\(APPEND PLATFORM_TARGET_FILES\s+"\$\{CMAKE_SOURCE_DIR\}/third-party/tray/src/tray_windows.c"\)')
+        core = (ROOT / 'src/main.cpp').read_text(encoding='utf-8')
+        self.assertLess(core.index('system_tray::init_tray_threaded();'), core.index('kanade::host_connector::start();'))
+        self.assertLess(core.index('kanade::host_connector::stop();'), core.index('system_tray::end_tray();', core.index('kanade::host_connector::stop();')))
+        tray = (ROOT / 'src/tray/system_tray.cpp').read_text(encoding='utf-8')
+        quit_action = tray.split('auto tray_quit_cb', 1)[1].split('auto tray_star_project_cb', 1)[0]
+        self.assertIn('lifetime::exit_sunshine(0, true)', quit_action)
+        self.assertNotIn('terminate_gui_processes', quit_action)
+
+    def test_service_tray_quit_uses_confirmed_path_verified_stop(self):
         stop = TRAY.split('DWORD request_stop()', 1)[1].split('std::wstring\n  webui_url', 1)[0]
         self.assertIn('L"SunshineService", SERVICE_QUERY_CONFIG | SERVICE_STOP', stop)
         self.assertLess(stop.index('CompareStringOrdinal'), stop.index('ControlService('))
         action = TRAY.split('case stop_service_command:', 1)[1]
         self.assertLess(action.index('MB_DEFBUTTON2'), action.index('request_stop()'))
-        self.assertNotIn('request_stop', TRAY.split('case exit_tray_command:', 1)[1].split('case stop_service_command:', 1)[0])
+        exit_action = TRAY.split('case exit_tray_command:', 1)[1].split('case stop_service_command:', 1)[0]
+        self.assertIn('if (!service_mode)', exit_action)
+        self.assertIn('[[fallthrough]]', exit_action)
         for forbidden in ('SERVICE_ALL_ACCESS', 'SC_MANAGER_ALL_ACCESS', 'TerminateProcess'):
             self.assertNotIn(forbidden, TRAY)
 

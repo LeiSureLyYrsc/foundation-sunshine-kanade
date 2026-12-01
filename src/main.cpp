@@ -826,7 +826,11 @@ main(int argc, char *argv[]) {
 #endif
 
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
-  if (tray_is_enabled && config::sunshine.system_tray) {
+  if (tray_is_enabled && config::sunshine.system_tray
+  #ifdef _WIN32
+      && !platf::is_running_as_system()
+  #endif
+  ) {
     BOOST_LOG(info) << "Starting system tray"sv;
   #ifdef _WIN32
     // TODO: Windows has a weird bug where when running as a service and on the first Windows boot,

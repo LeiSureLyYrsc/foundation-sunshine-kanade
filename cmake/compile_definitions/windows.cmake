@@ -168,9 +168,9 @@ if(SUNSHINE_ENABLE_TRAY AND SUNSHINE_ENABLE_LEGACY_TRAY)
     set(SUNSHINE_TRAY 1)
     set(SUNSHINE_GUI_TRAY 0)
 elseif(SUNSHINE_ENABLE_TRAY AND NOT SUNSHINE_ENABLE_GUI_AGENT)
-    # The stand-alone Core tray is a small, separate user-session process.
-    set(SUNSHINE_TRAY 0)
-    set(SUNSHINE_GUI_TRAY 1)
+    # Portable/foreground Core owns the Win32 tray in-process.
+    set(SUNSHINE_TRAY 1)
+    set(SUNSHINE_GUI_TRAY 0)
 elseif(SUNSHINE_ENABLE_TRAY AND SUNSHINE_ENABLE_GUI_AGENT)
     set(SUNSHINE_TRAY 0)
     set(SUNSHINE_GUI_TRAY 1)
@@ -313,11 +313,11 @@ list(PREPEND PLATFORM_LIBRARIES
         wtsapi32
 )
 
-if(SUNSHINE_ENABLE_TRAY AND SUNSHINE_ENABLE_LEGACY_TRAY)
+if(SUNSHINE_TRAY)
     list(APPEND PLATFORM_TARGET_FILES
             "${CMAKE_SOURCE_DIR}/third-party/tray/src/tray_windows.c")
 endif()
-if(SUNSHINE_ENABLE_TRAY AND NOT SUNSHINE_ENABLE_LEGACY_TRAY)
+if(SUNSHINE_GUI_TRAY)
     list(APPEND PLATFORM_TARGET_FILES
             "${CMAKE_SOURCE_DIR}/src/platform/windows/gui_agent_supervisor.cpp")
 endif()

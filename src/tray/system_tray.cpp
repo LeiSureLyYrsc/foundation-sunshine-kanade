@@ -454,17 +454,9 @@ namespace system_tray {
       MB_ICONQUESTION | MB_YESNO);
 
     if (msgboxID == IDYES) {
-      // First, terminate sunshine-gui.exe if it's running
-      terminate_gui_processes();
-
-      // If running as service (no console window), use ERROR_SHUTDOWN_IN_PROGRESS
-      // Otherwise, use exit code 0 to prevent service restart
-      if (GetConsoleWindow() == NULL) {
-        lifetime::exit_sunshine(ERROR_SHUTDOWN_IN_PROGRESS, true);
-      }
-      else {
-        lifetime::exit_sunshine(0, true);
-      }
+      // This tray belongs to the foreground Core. Do not touch a service or
+      // any other GUI process. Core owns stopping the connector and joining us.
+      lifetime::exit_sunshine(0, true);
       return;
     }
   #else

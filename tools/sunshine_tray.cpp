@@ -200,8 +200,11 @@ namespace {
             ShellExecuteW(window, L"open", L"https://github.com/AlkaidLab/foundation-sunshine", nullptr, nullptr, SW_SHOWNORMAL);
             return 0;
           case exit_tray_command:
-            DestroyWindow(window);
-            return 0;
+            if (!service_mode) {
+              DestroyWindow(window);
+              return 0;
+            }
+            [[fallthrough]];
           case stop_service_command: {
             if (!service_mode) return 0;
             const bool zh = is_chinese_ui();
