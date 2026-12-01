@@ -5,6 +5,7 @@
 #include "test_temp_paths.h"
 #include "src/config.h"
 #include "src/platform/common.h"
+#include "src/tray/system_tray.h"
 #include "src/platform/windows/nvprefs/nvprefs_interface.h"
 
 #ifdef _WIN32
@@ -15,6 +16,13 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#if defined(SUNSHINE_TRAY) && SUNSHINE_TRAY >= 1
+// This target uses the real pairing state but does not create a desktop tray.
+namespace system_tray {
+  void update_tray_require_pin(std::string) {}
+}
+#endif
 
 // The focused suite does not link the full configuration parser. Only the
 // global values read by the pairing and Web UI modules are needed here.
