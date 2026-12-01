@@ -8,6 +8,11 @@
 #include <thread>
 
 namespace connector = kanade::host_connector;
+namespace kanade::host_connector {
+  // Loopback cannot provide a private overlay candidate. Only substitute
+  // route selection; all signaling still runs through the real connector.
+  std::string smoke_candidate_endpoint() { return "10.23.45.67:50000"; }
+}
 using nlohmann::json;
 using namespace std::chrono_literals;
 
@@ -41,8 +46,8 @@ namespace {
 }
 
 namespace config {
-  // The HTTP-only fixture does not run the HTTPS transport, but the real
-  // connector TU also validates Core's native port and encryption policy.
+  // The fixture polls the production session worker over HTTP but doesn't
+  // establish a media channel.
   sunshine_t sunshine {};
   stream_t stream {};
   kanade_config_t get_kanade_config() {
@@ -63,10 +68,13 @@ int main(int argc, char **argv) {
   const auto fixture = std::filesystem::path(argv[2]);
   try {
     settings = {true, origin};
+    config::sunshine.port = 47989;
+    config::stream.lan_encryption_mode = config::ENCRYPTION_MODE_MANDATORY;
     connector::start();
     check(connector::status().at("phase") == "consent_required", "fresh HTTP consent");
     check(!run("authorize").at("ok").get<bool>(), "authorize before consent");
     check(!run("consent-http", {{"origin", origin + "1"}}).at("ok").get<bool>(), "wrong origin consent");
+    std::ofstream(fixture / "allow-initial-http").put('\n');
     check(run("consent-http", {{"origin", origin}}).at("phase") == "unbound", "consent");
     const auto grant = run("authorize");
     check(grant.at("phase") == "authorizing" && grant.at("user_code") == "TEST-CODE", "browser authorization code");
@@ -80,6 +88,9 @@ int main(int argc, char **argv) {
     check(connector::status().at("phase") != "online", "must await successful registered heartbeat");
     std::ofstream(fixture / "heartbeat-release").put('\n');
     const auto online = wait_status([](const auto &j) { return j.at("phase") == "online" && j.at("pending").size() == 1; }, "online after heartbeat");
+    check(std::filesystem::exists(fixture / "current-session-polled"), "confirmed HTTP must poll for a transport session before publishing online");
+    wait_status([&](const auto &) { return std::filesystem::exists(fixture / "session-endpoint-read"); },
+                "confirmed HTTP must accept applicable offer, publish local endpoint and request peer endpoint");
     check(online.at("device_code") == "CODEFIRST" && online.at("pending")[0].at("label") == "Requester / Test device [0123456789ABCDEF]", "online projection");
     check(online.at("stream_transport_ready") == false, "disconnected pairing must not report transport ready");
     for (const auto *field : {"seed", "installation_id", "user_id", "access_token", "refresh_token", "proof"}) check(!online.contains(field), "secret projection");
@@ -100,16 +111,18 @@ int main(int argc, char **argv) {
     auto resumed = wait_status([](const auto &j) { return j.at("phase") == "online"; }, "resumed online");
     check(!resumed.contains("device_code") && resumed.at("pending").empty(), "transient data not persisted");
     const auto failed_logout = run("logout");
-    check(failed_logout.at("ok") == false && failed_logout.at("signed_in") == true, "temporary failure retains identity");
+    check(failed_logout.at("ok") == false && failed_logout.at("signed_in") == true, "temporary failure retains identity and consent for retry");
     const auto logged_out = run("logout");
-    check(logged_out.at("phase") == "unbound" && logged_out.at("signed_in") == false, "self logout");
+    check(logged_out.at("phase") == "consent_required" && logged_out.at("signed_in") == false, "self logout clears consent");
+    check(!run("authorize").at("ok").get<bool>(), "new account requires HTTP consent");
     connector::stop();
     connector::start();
     check(run("consent-http", {{"origin", origin}}).at("phase") == "unbound", "self logout removed DPAPI identity");
     check(run("authorize").at("phase") == "authorizing", "reauthorize after logout");
     wait_status([](const auto &j) { return j.at("phase") == "online"; }, "reauthorized");
     std::ofstream(fixture / "revoke").put('\n');
-    wait_status([](const auto &j) { return j.at("phase") == "unbound" && j.at("signed_in") == false; }, "portal revocation");
+    wait_status([](const auto &j) { return j.at("phase") == "consent_required" && j.at("signed_in") == false; }, "portal revocation clears consent");
+    check(!run("authorize").at("ok").get<bool>(), "revoked account requires HTTP consent before reauthorizing");
     {
       std::lock_guard lock(config_lock);
       settings.service_url = "http://127.0.0.1:1";

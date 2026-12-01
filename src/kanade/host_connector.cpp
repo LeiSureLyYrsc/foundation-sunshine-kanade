@@ -18,6 +18,9 @@
 
 namespace kanade::host_connector {
   using nlohmann::json;
+#ifdef KANADE_HOST_SMOKE_REGISTRY
+  std::string smoke_candidate_endpoint();
+#endif
   namespace {
     json snapshot(const config::kanade_config_t &cfg, bool supported, const char *phase) {
       return {{"ok", true}, {"supported", supported}, {"enabled", cfg.enabled}, {"phase", phase},
@@ -140,7 +143,7 @@ namespace kanade::host_connector {
         clear_grant();
         device_code = {};
         pending.clear();
-        online = false;
+        http_consent = online = false;
         heartbeat_due = {};
         {
           std::lock_guard lock(published);
@@ -328,14 +331,20 @@ namespace kanade::host_connector {
       }
 
       void session_tick() {
-        if (cleartext() || !identity || identity->host.empty()) return;
+        require_current(true);
+        if (!identity || identity->host.empty()) return;
         if (!session) {
           HostSessionWorker::IO io;
           io.request=[this](Endpoint endpoint,const json &body,const std::string &sid){ return call(endpoint,body,sid); };
           io.local_endpoint=[this]{
+            require_current(true);
             if (config::sunshine.port!=47989 || config::stream.lan_encryption_mode==config::ENCRYPTION_MODE_NEVER)
               throw "transport_host_configuration";
+#ifdef KANADE_HOST_SMOKE_REGISTRY
+            return smoke_candidate_endpoint();
+#else
             return win::candidate_endpoint(cfg.service_url);
+#endif
           };
           io.clock=[]{return GetTickCount64();};
           io.start=[this](const std::string &sid,const std::string &local,const std::string &peer,const std::string &key){
@@ -472,7 +481,10 @@ namespace kanade::host_connector {
         }
         if (name == "logout") {
           session.reset();
-          if (!identity || identity->installation.empty()) return publish();
+          if (!identity || identity->installation.empty()) {
+            forget_identity();
+            return publish();
+          }
           try {
             // Do not retain a stale bearer across an explicit logout retry.
             drop_token();
