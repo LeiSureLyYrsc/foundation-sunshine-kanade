@@ -14,7 +14,8 @@ namespace kanade::host_connector::win {
     ~Identity();
   };
 
-  enum class Endpoint { grant, grant_poll, logout, challenge, token, register_host, heartbeat, requests, decision, rotate, password };
+  enum class Endpoint { grant, grant_poll, logout, challenge, token, register_host, heartbeat, requests, decision, rotate, password, read_session,
+    current_session, accept_session, activate_session, renew_session, close_session, transport_endpoint_get, transport_endpoint_post };
   struct Reply {
     unsigned status;
     nlohmann::json body;
@@ -30,4 +31,7 @@ namespace kanade::host_connector::win {
   std::string computer_label();
   std::string public_key(const Identity &identity);
   std::string sign(const Identity &identity, std::string_view message);
+  std::string seed_base64(const Identity &identity);
+  std::string random_uuid();
+  std::string candidate_endpoint(std::string_view origin);
 }

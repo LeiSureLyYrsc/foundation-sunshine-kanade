@@ -8,6 +8,8 @@
 #ifndef WIN32_LEAN_AND_MEAN
   #define WIN32_LEAN_AND_MEAN
 #endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <sddl.h>
 #include <wincrypt.h>
@@ -108,6 +110,7 @@ namespace kanade::host_connector::win {
     template<std::size_t N>
     std::string base64(const std::array<unsigned char, N> &input) {
       std::array<unsigned char, 4 * ((N + 2) / 3) + 1> out {};
+      struct Scrub { decltype(out) &data; ~Scrub() { SecureZeroMemory(data.data(), data.size()); } } scrub {out};
       const auto n = EVP_EncodeBlock(out.data(), input.data(), static_cast<int>(N));
       if (n <= 0) throw "crypto_unavailable";
       return {reinterpret_cast<const char *>(out.data()), static_cast<std::size_t>(n)};
@@ -138,6 +141,76 @@ namespace kanade::host_connector::win {
     auto size = raw.size();
     if (!EVP_PKEY_get_raw_public_key(key(identity).get(), raw.data(), &size) || size != raw.size()) throw "crypto_unavailable";
     return base64(raw);
+  }
+
+  std::string seed_base64(const Identity &identity) { return base64(identity.seed); }
+
+  std::string random_uuid() {
+    std::array<unsigned char, 16> bytes {};
+    if (RAND_bytes(bytes.data(), static_cast<int>(bytes.size())) != 1) throw "crypto_unavailable";
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    std::string result;
+    result.reserve(36);
+    constexpr char hex[] = "0123456789abcdef";
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+      if (i == 4 || i == 6 || i == 8 || i == 10) result += '-';
+      result += hex[bytes[i] >> 4];
+      result += hex[bytes[i] & 0x0f];
+    }
+    return result;
+  }
+
+  std::string candidate_endpoint(std::string_view origin) {
+    const auto scheme = origin.starts_with("https://") ? 8u : origin.starts_with("http://") ? 7u : 0u;
+    if (!scheme) throw "invalid_origin";
+    const auto authority = origin.substr(scheme);
+    if (authority.empty() || authority.find_first_of("/\\?#@[] \t\r\n") != std::string_view::npos ||
+        authority.find('\0') != std::string_view::npos) throw "transport_route_unavailable";
+    const auto colon = authority.find(':');
+    const std::string host(authority.substr(0, colon));
+    const std::string service(colon == std::string_view::npos ? (scheme == 8 ? "443" : "80") : authority.substr(colon + 1));
+    if (host.empty() || service.empty() || service.find_first_not_of("0123456789") != std::string::npos) throw "invalid_origin";
+    WSADATA data {};
+    if (WSAStartup(MAKEWORD(2, 2), &data) != 0) throw "network_unavailable";
+    struct Winsock { ~Winsock() { WSACleanup(); } } winsock;
+    struct Socket { SOCKET value; ~Socket() { if (value != INVALID_SOCKET) closesocket(value); } };
+    addrinfo hints{}; hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
+    hints.ai_flags = AI_NUMERICSERV;
+    addrinfo *list = nullptr;
+    if (getaddrinfo(host.c_str(), service.c_str(), &hints, &list) != 0) throw "transport_route_unavailable";
+    std::unique_ptr<addrinfo, decltype(&freeaddrinfo)> addresses(list, freeaddrinfo);
+    for (auto *a = list; a; a = a->ai_next) {
+      // UDP connect selects a route without transmitting a datagram.
+      Socket route {socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)};
+      if (route.value == INVALID_SOCKET || connect(route.value, a->ai_addr, static_cast<int>(a->ai_addrlen)) != 0) continue;
+      sockaddr_in local {};
+      int len = sizeof(local);
+      if (getsockname(route.value, reinterpret_cast<sockaddr *>(&local), &len) != 0) continue;
+      const auto ip = ntohl(local.sin_addr.s_addr);
+      const auto mask = (ip & 0xff000000u) == 0x0a000000u ? 0xff000000u :
+        (ip & 0xfff00000u) == 0xac100000u ? 0xfff00000u :
+        (ip & 0xffff0000u) == 0xc0a80000u ? 0xffff0000u :
+        (ip & 0xffc00000u) == 0x64400000u ? 0xffc00000u : 0u;
+      if (!mask || (ip & ~mask) == 0 || (ip & ~mask) == ~mask) continue;
+      char address[INET_ADDRSTRLEN] {};
+      if (!InetNtopA(AF_INET, &local.sin_addr, address, sizeof(address))) continue;
+      for (unsigned attempt = 0; attempt < 16; ++attempt) {
+        std::uint16_t random = 0;
+        if (RAND_bytes(reinterpret_cast<unsigned char *>(&random), sizeof(random)) != 1) throw "crypto_unavailable";
+        const auto port = static_cast<std::uint16_t>(49152u + (random & 0x3fffu));
+        Socket probe {socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)};
+        const BOOL exclusive = TRUE;
+        if (probe.value == INVALID_SOCKET || setsockopt(probe.value, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
+            reinterpret_cast<const char *>(&exclusive), sizeof(exclusive)) != 0) continue;
+        local.sin_port = htons(port);
+        // Availability is advisory: the socket must be released before the
+        // sidecar binds. A competing bind must fail in the sidecar, not retry.
+        if (bind(probe.value, reinterpret_cast<const sockaddr *>(&local), sizeof(local)) == 0)
+          return std::string(address) + ":" + std::to_string(port);
+      }
+    }
+    throw "transport_route_unavailable";
   }
 
   std::string sign(const Identity &identity, std::string_view message) {
@@ -255,6 +328,14 @@ namespace kanade::host_connector::win {
       case Endpoint::decision: path = L"/v1/pair-requests/" + wide_id + L"/decision"; break;
       case Endpoint::rotate: path = L"/v1/hosts/" + wide_id + L"/code:rotate"; break;
       case Endpoint::password: verb = L"PUT"; path = L"/v1/hosts/" + wide_id + L"/add-password"; break;
+      case Endpoint::read_session: verb = L"GET"; path = L"/v1/sessions/" + wide_id; break;
+      case Endpoint::current_session: verb = L"GET"; path = L"/v1/sessions/current"; break;
+      case Endpoint::accept_session: path = L"/v1/sessions/" + wide_id + L"/accept"; break;
+      case Endpoint::activate_session: path = L"/v1/sessions/" + wide_id + L"/activate"; break;
+      case Endpoint::renew_session: path = L"/v1/sessions/" + wide_id + L"/renew"; break;
+      case Endpoint::close_session: verb = L"DELETE"; path = L"/v1/sessions/" + wide_id; break;
+      case Endpoint::transport_endpoint_get: verb = L"GET"; path = L"/v1/sessions/" + wide_id + L"/transport-endpoint"; break;
+      case Endpoint::transport_endpoint_post: path = L"/v1/sessions/" + wide_id + L"/transport-endpoint"; break;
     }
     const bool tls = origin.starts_with("https://");
     const auto authority = std::string_view(origin).substr(tls ? 8 : 7);
@@ -273,7 +354,8 @@ namespace kanade::host_connector::win {
     if (!req.value) throw "network_unavailable";
     DWORD flags = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
     if (!WinHttpSetOption(req.value, WINHTTP_OPTION_DISABLE_FEATURE, &flags, sizeof(flags))) throw "network_unavailable";
-    std::string payload = endpoint == Endpoint::requests || endpoint == Endpoint::logout ? std::string {} : body.dump();
+    const bool get = endpoint == Endpoint::requests || endpoint == Endpoint::current_session || endpoint == Endpoint::read_session || endpoint == Endpoint::transport_endpoint_get;
+    std::string payload = get || endpoint == Endpoint::logout || endpoint == Endpoint::close_session ? std::string {} : body.dump();
     ScrubString<char> scrub_payload {payload};
     if (payload.size() > 4096 || (!token.empty() && !protocol::segment(token, 1024))) throw "invalid_input";
     std::wstring headers = L"Accept: application/json\r\nContent-Type: application/json\r\n";

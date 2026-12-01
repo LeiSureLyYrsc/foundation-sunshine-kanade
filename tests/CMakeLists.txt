@@ -47,6 +47,12 @@ target_link_libraries(kanade_host_protocol_tests PRIVATE gtest_main nlohmann_jso
 set_target_properties(kanade_host_protocol_tests PROPERTIES CXX_STANDARD 23)
 add_test(NAME kanade_host_protocol_tests COMMAND kanade_host_protocol_tests)
 
+add_executable(kanade_host_session_worker_tests unit/test_kanade_host_session_worker.cpp
+  ${CMAKE_SOURCE_DIR}/src/kanade/host_session_worker.cpp)
+target_link_libraries(kanade_host_session_worker_tests PRIVATE gtest_main nlohmann_json::nlohmann_json OpenSSL::Crypto sunshine_project_options)
+set_target_properties(kanade_host_session_worker_tests PROPERTIES CXX_STANDARD 23)
+add_test(NAME kanade_host_session_worker_tests COMMAND kanade_host_session_worker_tests)
+
 add_executable(endpoint_refresh_unit_tests
         ${CMAKE_SOURCE_DIR}/tests/unit/test_endpoint_refresh.cpp
         ${CMAKE_SOURCE_DIR}/third-party/moonlight-common-c/src/EndpointRefreshProtocol.c)
@@ -1973,11 +1979,18 @@ set_tests_properties(crash_unit_tests PROPERTIES TIMEOUT 120)
 
 if (WIN32)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(kanade_host_sidecar_test kanade/host_sidecar_test.cpp)
+    target_link_libraries(kanade_host_sidecar_test PRIVATE nlohmann_json::nlohmann_json OpenSSL::Crypto advapi32 sunshine_project_options)
+    set_target_properties(kanade_host_sidecar_test PROPERTIES CXX_STANDARD 23 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sidecar-fixture")
+    add_test(NAME kanade_host_sidecar_test COMMAND $<TARGET_FILE:kanade_host_sidecar_test>)
+    set_tests_properties(kanade_host_sidecar_test PROPERTIES TIMEOUT 45)
     add_executable(kanade_host_smoke kanade/host_smoke.cpp
             ${CMAKE_SOURCE_DIR}/src/kanade/host_connector.cpp
+            ${CMAKE_SOURCE_DIR}/src/kanade/host_session_worker.cpp
+            ${CMAKE_SOURCE_DIR}/src/kanade/host_sidecar.cpp
             ${CMAKE_SOURCE_DIR}/src/kanade/host_windows.cpp)
     target_link_libraries(kanade_host_smoke PRIVATE nlohmann_json::nlohmann_json Boost::boost
-            OpenSSL::Crypto Threads::Threads winhttp crypt32 advapi32 sunshine_project_options)
+            OpenSSL::Crypto Threads::Threads winhttp crypt32 advapi32 iphlpapi ws2_32 bcrypt sunshine_project_options)
     target_compile_definitions(kanade_host_smoke PRIVATE KANADE_HOST_SMOKE_REGISTRY)
     set_target_properties(kanade_host_smoke PROPERTIES CXX_STANDARD 23 LINK_SEARCH_START_STATIC 1)
     add_test(NAME kanade_host_smoke COMMAND "${Python3_EXECUTABLE}"

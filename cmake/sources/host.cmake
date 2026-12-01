@@ -47,6 +47,7 @@ set(SUNSHINE_HOST_SOURCES
     src/client_fingerprint.cpp src/client_fingerprint.h
     src/config.cpp src/config.h
     src/kanade/host_connector.cpp src/kanade/host_connector.h
+    src/kanade/host_session_worker.cpp src/kanade/host_session_worker.h
     src/kanade/host_protocol.h src/kanade/host_windows.cpp src/kanade/host_windows.h
     src/entry_handler.cpp src/entry_handler.h
     src/endpoint_refresh.h
@@ -304,4 +305,7 @@ set(SUNSHINE_HOST_SOURCES
     src/confighttp/sparxie.cpp src/confighttp/sparxie.h
     src/confighttp/telemetry.cpp src/confighttp/telemetry.h
 )
+if(WIN32)
+    list(APPEND SUNSHINE_HOST_SOURCES src/kanade/host_session_worker.cpp src/kanade/host_sidecar.cpp)
+endif()
 list(TRANSFORM SUNSHINE_HOST_SOURCES PREPEND "${CMAKE_SOURCE_DIR}/")

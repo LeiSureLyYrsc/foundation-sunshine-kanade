@@ -4,6 +4,10 @@
 #ifdef _WIN32
   #include "host_protocol.h"
   #include "host_windows.h"
+  #include "host_sidecar.h"
+  #include "host_session_worker.h"
+  #include <windows.h>
+  #include <filesystem>
   #include <openssl/crypto.h>
   #include <atomic>
   #include <chrono>
@@ -92,6 +96,9 @@ namespace kanade::host_connector {
       std::int64_t token_expiry = 0;
       std::optional<win::Identity> identity;
       std::vector<Candidate> pending;
+      std::unique_ptr<win::HostSidecar> sidecar;
+      std::unique_ptr<HostSessionWorker> session;
+      std::chrono::steady_clock::time_point pending_due {};
       const char *last_error = nullptr;
 
       // Never wait on network or cryptography to report status.
@@ -107,6 +114,8 @@ namespace kanade::host_connector {
       }
 
       void reset() {
+        session.reset();
+        pending_due = {};
         drop_token();
         clear_grant();
         device_code = {};
@@ -127,6 +136,7 @@ namespace kanade::host_connector {
 
       void forget_identity() {
         removing_identity = true;
+        if (sidecar) { sidecar->stop(); sidecar.reset(); }
         drop_token();
         clear_grant();
         device_code = {};
@@ -171,6 +181,7 @@ namespace kanade::host_connector {
           else phase = online ? "online" : "offline";
         }
         auto out = snapshot(cfg, true, phase);
+        out["stream_transport_ready"] = online && session && session->ready() && sidecar;
         out["signed_in"] = identity && !identity->installation.empty() && !removing_identity && cfg.enabled && (!cleartext() || http_consent);
         if (identity && !removing_identity && cfg.enabled && (!cleartext() || http_consent)) {
           if (grant_expiry > now()) {
@@ -317,6 +328,39 @@ namespace kanade::host_connector {
         heartbeat_due = std::chrono::steady_clock::now() + 25s;
       }
 
+      void session_tick() {
+        if (cleartext() || !identity || identity->host.empty()) return;
+        if (!session) {
+          // Control-only editions can still bind, approve devices and publish a
+          // heartbeat. Don't consume an offer unless the transport is installed.
+          wchar_t module[32768];
+          const auto len=GetModuleFileNameW(nullptr,module,32768);
+          if (!len || len>=32768 || !std::filesystem::is_regular_file(std::filesystem::path(module).parent_path()/L"kanade-sidecar.exe")) return;
+          HostSessionWorker::IO io;
+          io.request=[this](Endpoint endpoint,const json &body,const std::string &sid){ return call(endpoint,body,sid); };
+          io.local_endpoint=[this]{
+            if (config::sunshine.port!=47989 || config::stream.lan_encryption_mode==config::ENCRYPTION_MODE_NEVER)
+              throw "transport_host_configuration";
+            return win::candidate_endpoint(cfg.service_url);
+          };
+          io.clock=[]{return GetTickCount64();};
+          io.start=[this](const std::string &sid,const std::string &local,const std::string &peer,const std::string &key){
+            require_current(true);
+            auto seed=win::seed_base64(*identity);
+            struct Erase { std::string &s; ~Erase(){OPENSSL_cleanse(s.data(),s.size());} } erase{seed};
+            sidecar=std::make_unique<win::HostSidecar>();
+            sidecar->start(sid,win::random_uuid(),local,peer,seed,key);
+          };
+          io.poll=[this]{ if(!sidecar)throw "transport_stopped";return sidecar->poll(); };
+          io.sign=[this](const std::string &s){require_current(true);return win::sign(*identity,s);};
+          io.authorize=[this](auto d){require_current(true);sidecar->authorize(d);};
+          io.renew=[this](auto d){require_current(true);sidecar->renew(d);};
+          io.stop=[this]{if(sidecar){sidecar->stop();sidecar.reset();}};
+          session=std::make_unique<HostSessionWorker>(std::move(io),identity->installation,identity->host,"7.1.431.-1");
+        }
+        session->tick();
+      }
+
       std::vector<Candidate> fetch_pending() {
         auto list = call(Endpoint::requests, json::object(), identity->host);
         if (id(list, "host_id") != identity->host) throw "wrong_host";
@@ -354,6 +398,8 @@ namespace kanade::host_connector {
       }
 
       void note_error(const char *reason) {
+        if (session && session->busy()) session->cancel(false);
+        if (!identity) session.reset();
         pending.clear();
         {
           std::lock_guard lock(published);
@@ -376,8 +422,12 @@ namespace kanade::host_connector {
             if (identity && !identity->installation.empty()) {
               authenticate();
               if (!online || std::chrono::steady_clock::now() >= heartbeat_due) heartbeat();
-              pending = fetch_pending();
+              if (!online || std::chrono::steady_clock::now() >= pending_due) {
+                pending = fetch_pending();
+                pending_due = std::chrono::steady_clock::now() + 5s;
+              }
               online = true;
+              session_tick();
             }
           }
           last_error = nullptr;
@@ -426,6 +476,7 @@ namespace kanade::host_connector {
           return publish();
         }
         if (name == "logout") {
+          session.reset();
           if (!identity || identity->installation.empty()) return publish();
           try {
             // Do not retain a stale bearer across an explicit logout retry.
@@ -496,7 +547,7 @@ namespace kanade::host_connector {
               const auto rev = revision.load();
               try { tick(); } catch (...) { /* Do not take Core down on a connector failure. */ }
               std::unique_lock lock(wait_mutex);
-              wake.wait_for(lock, 5s, [&] { return !running || revision.load() != rev; });
+              wake.wait_for(lock, 500ms, [&] { return !running || revision.load() != rev; });
             }
           });
         }

@@ -41,6 +41,10 @@ namespace {
 }
 
 namespace config {
+  // The HTTP-only fixture does not run the HTTPS transport, but the real
+  // connector TU also validates Core's native port and encryption policy.
+  sunshine_t sunshine {};
+  stream_t stream {};
   kanade_config_t get_kanade_config() {
     std::lock_guard lock(config_lock);
     return settings;
