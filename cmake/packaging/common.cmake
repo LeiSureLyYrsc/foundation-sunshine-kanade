@@ -47,6 +47,10 @@ install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/assets/web"
 
 # The full desktop Panel is optional; Core carries its own lightweight tray.
 if(WIN32)
+    if(TARGET Kanade::Transport)
+        install(DIRECTORY "${KANADE_TRANSPORT_DIR}/licenses/" DESTINATION "licenses/kanade-transport" COMPONENT application)
+        install(FILES "${KANADE_TRANSPORT_DIR}/kanade-transport-build.json" DESTINATION "." COMPONENT application)
+    endif()
     option(SUNSHINE_PACKAGE_GUI_AGENT "Package the optional full desktop Panel and its user-session tray agent." OFF)
     if(SUNSHINE_ENABLE_GUI_AGENT AND NOT SUNSHINE_PACKAGE_GUI_AGENT)
         message(FATAL_ERROR "SUNSHINE_ENABLE_GUI_AGENT=ON requires SUNSHINE_PACKAGE_GUI_AGENT=ON so the selected tray agent is packaged.")

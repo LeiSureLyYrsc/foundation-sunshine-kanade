@@ -122,6 +122,13 @@ runs:
         bash "$script" prune
         echo "PACMAN_CACHE_KEY=msys2-pkgs-ucrt64-$(bash "$script" cache-key)" >> "$GITHUB_ENV"
 
+    - name: Build the statically linked Kanade transport for this UCRT64 toolchain
+      uses: LeiSureLyYrsc/Kanade/.github/actions/embedded-transport@190779adb912732fa83946cee76bb62ae3bafa82
+      with:
+        abi: mingw
+        revision: 190779adb912732fa83946cee76bb62ae3bafa82
+        cc: ${{ runner.temp }}/msys64/ucrt64/bin/gcc.exe
+
     # A pull request must not fill the repository's cache quota with a copy of the toolchain of its own: the default branch saves
     # (every push and the nightly), other refs only restore. A fork run can force it with the `save-cache` input.
     - name: Save the pacman package cache

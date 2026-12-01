@@ -1,3 +1,4 @@
+// Legacy standalone sidecar fixture only; never linked into Sunshine.
 #include "host_sidecar.h"
 
 #ifdef _WIN32

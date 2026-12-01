@@ -1655,10 +1655,12 @@ file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS
 list(FILTER TEST_SOURCES EXCLUDE REGEX "/tests/tools/")
 # The Sparxie host tests have their own target (tests/sparxie/CMakeLists.txt: sparxie_unit_tests, with the fixtures directory it needs); the aggregate executable cannot compile them.
 list(FILTER TEST_SOURCES EXCLUDE REGEX "/tests/sparxie/")
+list(FILTER TEST_SOURCES EXCLUDE REGEX "/tests/kanade/legacy/")
 # This isolated executable supplies its own main and test-only config functions.
 list(REMOVE_ITEM TEST_SOURCES
         "${CMAKE_CURRENT_SOURCE_DIR}/kanade/host_smoke.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/kanade/host_sidecar_test.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/kanade/host_transport_test.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/unit/test_kanade_host_session_worker.cpp")
 list(REMOVE_ITEM TEST_SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/test_hdr_calibration.cpp)
 list(REMOVE_ITEM TEST_SOURCES ${CMAKE_SOURCE_DIR}/tests/unit/test_authored_ir_extended.cpp)
@@ -1754,7 +1756,7 @@ target_sources(${PROJECT_NAME} PRIVATE
         ${SUNSHINE_SOURCES}
         ${CMAKE_SOURCE_DIR}/third-party/moonlight-common-c/src/PyrowaveReassembly.c)
 if (WIN32)
-    target_link_libraries(${PROJECT_NAME} PRIVATE Pyrowave::Runtime sunshine_windows_resources)
+    target_link_libraries(${PROJECT_NAME} PRIVATE Kanade::Transport Pyrowave::Runtime sunshine_windows_resources)
     # ds5_native_client.cpp is part of the host sources and needs the core headers and libraries.
     target_link_libraries(${PROJECT_NAME} PRIVATE alkaidlab_ds5_core alkaidlab_usbip_core)
 endif ()
@@ -1987,12 +1989,19 @@ if (WIN32)
     set_target_properties(kanade_host_sidecar_test PROPERTIES CXX_STANDARD 23 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/sidecar-fixture")
     add_test(NAME kanade_host_sidecar_test COMMAND $<TARGET_FILE:kanade_host_sidecar_test>)
     set_tests_properties(kanade_host_sidecar_test PROPERTIES TIMEOUT 45)
+    add_executable(kanade_host_transport_test kanade/host_transport_test.cpp
+            ${CMAKE_SOURCE_DIR}/src/kanade/host_transport.cpp)
+    target_link_libraries(kanade_host_transport_test PRIVATE Kanade::Transport nlohmann_json::nlohmann_json
+            OpenSSL::Crypto sunshine_project_options)
+    set_target_properties(kanade_host_transport_test PROPERTIES CXX_STANDARD 23 LINK_SEARCH_START_STATIC 1)
+    add_test(NAME kanade_host_transport_test COMMAND kanade_host_transport_test)
+    set_tests_properties(kanade_host_transport_test PROPERTIES TIMEOUT 45 RESOURCE_LOCK kanade_gamestream_ports)
     add_executable(kanade_host_smoke kanade/host_smoke.cpp
             ${CMAKE_SOURCE_DIR}/src/kanade/host_connector.cpp
             ${CMAKE_SOURCE_DIR}/src/kanade/host_session_worker.cpp
-            ${CMAKE_SOURCE_DIR}/src/kanade/host_sidecar.cpp
+            ${CMAKE_SOURCE_DIR}/src/kanade/host_transport.cpp
             ${CMAKE_SOURCE_DIR}/src/kanade/host_windows.cpp)
-    target_link_libraries(kanade_host_smoke PRIVATE nlohmann_json::nlohmann_json Boost::boost
+    target_link_libraries(kanade_host_smoke PRIVATE Kanade::Transport nlohmann_json::nlohmann_json Boost::boost
             OpenSSL::Crypto Threads::Threads winhttp crypt32 advapi32 iphlpapi ws2_32 bcrypt sunshine_project_options)
     target_compile_definitions(kanade_host_smoke PRIVATE KANADE_HOST_SMOKE_REGISTRY)
     set_target_properties(kanade_host_smoke PROPERTIES CXX_STANDARD 23 LINK_SEARCH_START_STATIC 1)

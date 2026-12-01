@@ -81,6 +81,7 @@ int main(int argc, char **argv) {
     std::ofstream(fixture / "heartbeat-release").put('\n');
     const auto online = wait_status([](const auto &j) { return j.at("phase") == "online" && j.at("pending").size() == 1; }, "online after heartbeat");
     check(online.at("device_code") == "CODEFIRST" && online.at("pending")[0].at("label") == "Requester / Test device [0123456789ABCDEF]", "online projection");
+    check(online.at("stream_transport_ready") == false, "disconnected pairing must not report transport ready");
     for (const auto *field : {"seed", "installation_id", "user_id", "access_token", "refresh_token", "proof"}) check(!online.contains(field), "secret projection");
     check(!online.at("pending")[0].contains("nonce"), "candidate projection");
     auto approved = run("approve", {{"id", "request-one"}});

@@ -4,10 +4,9 @@
 #ifdef _WIN32
   #include "host_protocol.h"
   #include "host_windows.h"
-  #include "host_sidecar.h"
+  #include "host_transport.h"
   #include "host_session_worker.h"
   #include <windows.h>
-  #include <filesystem>
   #include <openssl/crypto.h>
   #include <atomic>
   #include <chrono>
@@ -96,7 +95,7 @@ namespace kanade::host_connector {
       std::int64_t token_expiry = 0;
       std::optional<win::Identity> identity;
       std::vector<Candidate> pending;
-      std::unique_ptr<win::HostSidecar> sidecar;
+      std::unique_ptr<win::HostTransport> transport;
       std::unique_ptr<HostSessionWorker> session;
       std::chrono::steady_clock::time_point pending_due {};
       const char *last_error = nullptr;
@@ -136,7 +135,7 @@ namespace kanade::host_connector {
 
       void forget_identity() {
         removing_identity = true;
-        if (sidecar) { sidecar->stop(); sidecar.reset(); }
+        transport.reset();
         drop_token();
         clear_grant();
         device_code = {};
@@ -181,7 +180,7 @@ namespace kanade::host_connector {
           else phase = online ? "online" : "offline";
         }
         auto out = snapshot(cfg, true, phase);
-        out["stream_transport_ready"] = online && session && session->ready() && sidecar;
+        out["stream_transport_ready"] = online && session && session->ready() && transport;
         out["signed_in"] = identity && !identity->installation.empty() && !removing_identity && cfg.enabled && (!cleartext() || http_consent);
         if (identity && !removing_identity && cfg.enabled && (!cleartext() || http_consent)) {
           if (grant_expiry > now()) {
@@ -331,11 +330,6 @@ namespace kanade::host_connector {
       void session_tick() {
         if (cleartext() || !identity || identity->host.empty()) return;
         if (!session) {
-          // Control-only editions can still bind, approve devices and publish a
-          // heartbeat. Don't consume an offer unless the transport is installed.
-          wchar_t module[32768];
-          const auto len=GetModuleFileNameW(nullptr,module,32768);
-          if (!len || len>=32768 || !std::filesystem::is_regular_file(std::filesystem::path(module).parent_path()/L"kanade-sidecar.exe")) return;
           HostSessionWorker::IO io;
           io.request=[this](Endpoint endpoint,const json &body,const std::string &sid){ return call(endpoint,body,sid); };
           io.local_endpoint=[this]{
@@ -348,14 +342,15 @@ namespace kanade::host_connector {
             require_current(true);
             auto seed=win::seed_base64(*identity);
             struct Erase { std::string &s; ~Erase(){OPENSSL_cleanse(s.data(),s.size());} } erase{seed};
-            sidecar=std::make_unique<win::HostSidecar>();
-            sidecar->start(sid,win::random_uuid(),local,peer,seed,key);
+            auto next=std::make_unique<win::HostTransport>();
+            next->start(sid,win::random_uuid(),local,peer,seed,key);
+            transport=std::move(next);
           };
-          io.poll=[this]{ if(!sidecar)throw "transport_stopped";return sidecar->poll(); };
+          io.poll=[this]{ if(!transport)throw "transport_stopped";return transport->poll(); };
           io.sign=[this](const std::string &s){require_current(true);return win::sign(*identity,s);};
-          io.authorize=[this](auto d){require_current(true);sidecar->authorize(d);};
-          io.renew=[this](auto d){require_current(true);sidecar->renew(d);};
-          io.stop=[this]{if(sidecar){sidecar->stop();sidecar.reset();}};
+          io.authorize=[this](auto d){require_current(true);transport->authorize(d);};
+          io.renew=[this](auto d){require_current(true);transport->renew(d);};
+          io.stop=[this]{transport.reset();};
           session=std::make_unique<HostSessionWorker>(std::move(io),identity->installation,identity->host,"7.1.431.-1");
         }
         session->tick();

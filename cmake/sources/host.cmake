@@ -306,6 +306,6 @@ set(SUNSHINE_HOST_SOURCES
     src/confighttp/telemetry.cpp src/confighttp/telemetry.h
 )
 if(WIN32)
-    list(APPEND SUNSHINE_HOST_SOURCES src/kanade/host_session_worker.cpp src/kanade/host_sidecar.cpp)
+    list(APPEND SUNSHINE_HOST_SOURCES src/kanade/host_session_worker.cpp src/kanade/host_transport.cpp)
 endif()
 list(TRANSFORM SUNSHINE_HOST_SOURCES PREPEND "${CMAKE_SOURCE_DIR}/")

@@ -42,7 +42,7 @@ With disposable test accounts, check these outcomes independently:
   running HTTP service.
 - The admin web session does not satisfy device-bound session operations.
 
-## Companion and host sidecar
+## Companion and embedded host transport
 
 - Use the supported `python -m kanade.companion` entry point with the test
   HTTPS URL and a protected test identity store; see
@@ -51,19 +51,24 @@ With disposable test accounts, check these outcomes independently:
   with another process until its ownership and concurrency contract are
   verified. Verify pending, approval, rejection, and expiry in the companion,
   not in Foundation.
-- Use the existing `python -m kanade.windows_host_lab --config <manifest.json>`
-  orchestration with a verified, matching REM-2 Windows artifact and an isolated
-  portable Foundation instance. See `Kanade/docs/m2a-rem2-sidecar-ipc.md` and
-  `Kanade/docs/m2a-windows-acceptance.md`. Verify manifest and runtime
-  provenance, private IPC, peer and lease checks, and native media encryption.
-  The lab command can start its own processes if its preflight passes; it is
-  not a read-only probe. The User Center launcher is not a sidecar launcher.
-  The locked lab config requires `system_tray=disabled`; a passing lab run
-  alone therefore cannot establish popup parity. Test the tray separately on
-  the same candidate package, without relaxing the lab's isolation policy.
+- Windows x64 MinGW builds require `KANADE_TRANSPORT_DIR` (CMake cache path
+  or environment variable), containing the matching `libkanade_transport.a`
+  and `kanade_transport.h`. Sunshine links the archive into Core; neither a
+  transport EXE nor a transport DLL is a runtime dependency.
+- Run `sunshine.exe --kanade-transport-self-test` from a clean extraction of
+  the portable package. Exit code zero verifies ABI 1 and idle handle
+  open/poll/close/reopen before normal Core initialization. This runs without
+  credentials, networking, tray, or a Windows service; it does not prove an
+  authenticated session or media streaming.
+- In an isolated candidate setup, verify peer authentication, activation,
+  lease renewal and revocation, and native media encryption. Confirm closing
+  the session releases its transport endpoints while Core and tray keep their
+  normal lifecycle. Run `kanade_host_transport_test` on a Windows test host
+  where the standard GameStream port group is unused; it tests the linked
+  archive over loopback. The old private sidecar lab is not a product test.
 - Confirm there is no port conflict before starting the isolated instance. If
   there is a conflict or no trusted artifact, stop the test setup, not the
-  existing service. Check the sidecar mapping and rejection cases for TCP
+  existing service. Check the transport mapping and rejection cases for TCP
   `47990` (management) and UDP `48001` (microphone); neither is mapped.
   Do not disable the Foundation WebUI to get a clean result.
 
@@ -150,7 +155,7 @@ independently. Both surfaces must stay truthful/unknown when the provider is
 absent or stale; Companion and User Center actions remain disabled because
 there is no trusted host action. Record separate evidence for control-plane
 login, cloud authorization, native pairing, actual streaming, main-window
-rendering, tray-popup rendering and responsive interaction. A ready sidecar or
+rendering, tray-popup rendering and responsive interaction. A ready transport or
 a successful native PIN is not evidence of working audio/video streaming.
 Retain redacted outcomes and artifact identifiers only; no credentials,
 identity blobs or request contents.

@@ -1,7 +1,7 @@
 // Standalone Windows white-box test: compile this translation unit alone (do
 // not separately link host_sidecar.cpp), with nlohmann_json, OpenSSL::Crypto
 // and advapi32. Run from a scratch directory containing only the test binary.
-#include "../../src/kanade/host_sidecar.cpp"
+#include "legacy/host_sidecar.cpp"
 
 #include <chrono>
 #include <filesystem>

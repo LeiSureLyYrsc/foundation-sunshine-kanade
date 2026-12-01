@@ -3,10 +3,12 @@
  * @brief Definitions for the main entry point for Sunshine.
  */
 // standard includes
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <codecvt>
 #include <csignal>
+#include <cstdint>
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -61,6 +63,7 @@
     #define WIN32_LEAN_AND_MEAN
   #endif
   #include <windows.h>
+  #include <kanade_transport.h>
   #include "../tools/sunshinesvc_state.h"
 
 namespace {
@@ -343,6 +346,22 @@ private:
 
 int
 main(int argc, char *argv[]) {
+#ifdef _WIN32
+  if (argc == 2 && std::string_view(argv[1]) == "--kanade-transport-self-test"sv) {
+    // Idle handles exercise the embedded runtime without credentials, sockets,
+    // config, or tray. Return normally before registering the Core terminator.
+    if (kanade_transport_abi() != 1) return 1;
+    std::array<std::uint8_t, 8192> bytes {};
+    for (int attempt = 0; attempt < 2; ++attempt) {
+      const auto handle = kanade_transport_open();
+      if (!handle) return 1;
+      const auto status = kanade_transport_poll(handle, bytes.data(), bytes.size());
+      kanade_transport_close(handle);
+      if (status != 0 || kanade_transport_poll(handle, bytes.data(), bytes.size()) >= 0) return 1;
+    }
+    return 0;
+  }
+#endif
   lifetime::argv = argv;
 
 #ifdef _WIN32

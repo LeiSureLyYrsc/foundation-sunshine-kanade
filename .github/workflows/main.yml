@@ -1623,6 +1623,12 @@ jobs:
           cmake -E chdir portable-check cmake -E tar xf ../cpack_artifacts/Sunshine.zip
           python3 ../tools/pe_symbols.py --check --recursive portable-check
           cmake -E tar tf ./cpack_artifacts/Sunshine.zip | tr '\\' '/' > portable-files.txt
+          if grep -Eiq '(^|/)(kanade-sidecar\.exe|kanade_transport\.dll)$' portable-files.txt; then
+            echo 'Embedded Core must not ship an external transport runtime'; exit 1
+          fi
+          # Exercise the real statically linked transport in the packaged Core,
+          # without development DLLs/tools from MSYS2, Go or the runner's PATH.
+          (cd portable-check/Sunshine && PATH='/c/Windows/System32:/c/Windows' /usr/bin/timeout 30 ./sunshine.exe --kanade-transport-self-test)
           # CMake does not build the WebUI in this job: the earlier pinned npm
           # build must still reach the portable Core archive.
           if grep -Eiq '/(sunshine-gui\.exe|alkaidlab-plugin-stylus\.dll)$' portable-files.txt; then

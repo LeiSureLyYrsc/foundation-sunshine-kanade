@@ -67,7 +67,7 @@ Run Core's `tray_state_unit_tests` and existing auth/pairing checks in authorize
 Windows CI. Record the foundation-ui URL and absence of SRI, Panel and Core SHAs,
 run/attempt and SHA-256 evidence. Keep control-plane login, cloud authorization,
 native pairing, streaming and each UI surface as separate outcomes. A passing
-sidecar, native PIN or status fixture does not establish live media/streaming.
+transport, native PIN or status fixture does not establish live media/streaming.
 
 ## Remaining status and runtime gates
 
